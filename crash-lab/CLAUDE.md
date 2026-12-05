@@ -46,7 +46,7 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
 9. **Water, weather, birds** - done: the lake is real water (buoyancy,
    hydrodynamic drag, slamming, flooding, drowning risk) with a Ditching start,
    wind/shear/turbulence presets in the hangar, bird-strike failures.
-   Gates 1-2 green; gate 3 (APK export) pending the Android SDK install.
+   Gates 1-3 green (debug APK 28 MB).
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
