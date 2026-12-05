@@ -11,7 +11,9 @@ GODOT_BIN="${GODOT_BIN:-/usr/local/bin/godot}"
 ANDROID_SDK="${ANDROID_HOME:-$HOME/android-sdk}"
 JDK17="${JDK17:-/usr/lib/jvm/java-17-openjdk-amd64}"
 TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-KEYSTORE="$HOME/.android/debug.keystore"
+# Committed debug key: every machine signs debug APKs with the same key, so
+# they install as updates (see tools/export_apk.sh).
+KEYSTORE="$(cd "$(dirname "$0")/.." && pwd)/keystore/debug.keystore"
 EDITOR_SETTINGS="$HOME/.config/godot/editor_settings-${GODOT_VERSION%.*}.tres"
 REL="https://github.com/godotengine/godot/releases/download/${GODOT_TAG}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT

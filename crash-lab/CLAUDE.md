@@ -602,6 +602,14 @@ Made without asking, per the brief. Revisit if they stop fitting.
 - **Ground slabs are all named `Ground*`.** `tools/world_stats.gd` tells the
   ground from runway intruders by that prefix.
 
+- **Debug APKs must all be signed with `keystore/debug.keystore`.** Each
+  cloud machine used to make its own debug key, and the phone refused every
+  new APK as an update ("package conflicts with an existing package").
+  The debug key is committed (default password `android`, nothing secret);
+  `tools/export_apk.sh` signs with it and fails if the APK's certificate
+  does not match. Never regenerate it: every installed copy would have to be
+  uninstalled again. `keystore/.gdignore` keeps it out of the APK.
+
 - **`set -e` ignores failures inside `&&` chains.** `tools/gate.sh` once
   printed ALL GATES PASS after a smoke failure; each gate is now checked
   explicitly.
