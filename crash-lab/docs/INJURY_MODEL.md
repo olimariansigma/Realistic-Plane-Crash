@@ -18,6 +18,7 @@ not validated against accident data and must not be used for anything real.
 | Seat mount stroke, restraint load | `Fred` | See "The seat mount" below. |
 | Structural intrusion | `AircraftPart` dents, broken joints | Dent depth at the seat, and fuselage breaks next to it. |
 | Fire | `Aircraft.fires` | Every fire's intensity and distance from the seat when the wreck stops. |
+| Water | `Hydrodynamics` | After a ditching: each seat's head height against the lake surface, and how long its section has before it sinks. |
 
 ### Why the filters
 
@@ -56,9 +57,9 @@ Sled test results (`tests/smoke_fred.gd`):
 | 13.4 m/s | 14.6 g | 13.9 g | 28 g | 131 | 0.65 m | belted, torso folds forward 77 deg |
 | 32 m/s | 34.9 g | 104 g | 94 g | 1994 | bottomed | restraint fails, ejected |
 
-## The four risks
+## The five risks
 
-Each seat gets four independent probabilities of fatal injury.
+Each seat gets five independent probabilities of fatal injury.
 
 ### 1. Whole-body deceleration
 
@@ -124,7 +125,30 @@ with `d` measured when the wreck has stopped. How deadly that is depends on
 whether the occupant can get out: `p = 1 - exp(-exposure * (0.6 + 2 * i))`,
 where `i` is incapacitation, `1.5 * max(n - 0.4, intrusion)` clamped to 0..1.
 Beside a large fire, an unhurt occupant has about a 45 % risk and an
-incapacitated one about 93 %.
+incapacitated one about 93 %. A fire the water has put out
+(`FireSource.extinguished`) counts at 0.15 of its intensity: the fuel on
+the water still burns and smokes a little.
+
+### 5. Drowning
+
+Only after a ditching (`Hydrodynamics.ditched`), and only where the lake is
+at least 1.4 m deep at the seat; shallower water can be stood up in.
+
+The exposure is the larger of two things:
+
+- **Under water now.** With the head 0.9 m above the seat pan,
+  `under = smoothstep(-0.4 m, 0.8 m, surface - head height)`.
+- **Sinking before everyone is out.** `Hydrodynamics.time_to_sink()` takes
+  the section's buoyancy left (displaced volume times the share not yet
+  flooded) against its mass and the rate water is getting in (leaks, torn
+  skin, open broken ends). The evacuation takes `90 s * (1 + 2 i)`, so an
+  incapacitated occupant needs up to three times as long. Then
+  `sinking = 1 - clamp(t_sink / evac, 0, 1)`; a section already below
+  neutral buoyancy is 1, one that is not taking water is 0.
+
+`p = exposure * lerp(0.3, 1, i)`: even an unhurt occupant in a sinking
+cabin has a 30 % risk (cold shock, a crowded exit), an incapacitated one
+cannot get out at all.
 
 ### Restraint failure
 
@@ -136,7 +160,8 @@ failure in that range), at 90 % lethality.
 ## Combining
 
 ```
-survival = (1 - p_decel) * (1 - p_head) * (1 - p_structure) * (1 - p_fire) * (1 - p_restraint)
+survival = (1 - p_decel) * (1 - p_head) * (1 - p_structure) * (1 - p_fire)
+         * (1 - p_drown) * (1 - p_restraint)
 ```
 
 The report's overall figure is the mean over all seats; "expected
@@ -158,6 +183,7 @@ largest, if any is above 5 %.
   seat backs; head loads come from the neck joint reaching its limits.
 - Only seats with a FRED get a measured HIC and restraint load. The number
   of dummies follows the graphics quality setting (4, 8 or 12).
-- No evacuation model: fire risk is a single exposure figure, not a
-  time-to-escape simulation.
+- No evacuation model: fire and drowning risks are exposure figures with a
+  fixed evacuation time, not a time-to-escape simulation. Slides, rafts,
+  water temperature and exit doors under the waterline are not modelled.
 - Seat peaks include the 1 g of gravity, a small overstatement at low g.

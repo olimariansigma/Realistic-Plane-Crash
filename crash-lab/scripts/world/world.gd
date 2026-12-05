@@ -25,8 +25,6 @@ var environment: Environment
 
 var _colliders: WorldColliders
 var _forests: Array[Vector4] = []
-var _lake := Vector3(-1800.0, 0.0, -300.0)
-var _lake_r := Vector2(560.0, 380.0)
 
 
 func _ready() -> void:
@@ -134,7 +132,8 @@ func _plan_forests() -> void:
 
 func _build_ground() -> void:
 	# A thick slab rather than a plane: nothing tunnels through at 250 m/s.
-	_colliders.box("Ground", Vector3(0.0, -250.0, 0.0), Vector3(80000.0, 500.0, 80000.0))
+	# The lake's basin is cut into it (Lake.build_ground).
+	Lake.build_ground(_colliders, 80000.0)
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(80000.0, 80000.0)
 	mesh.subdivide_width = 8
@@ -172,13 +171,12 @@ func _build_runway() -> void:
 func _build_lake() -> void:
 	var b := WorldMeshBuilder.new()
 	var radii := PackedFloat32Array()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 12
-	for k: int in 40:
-		var a := TAU * float(k) / 40.0
-		var wob := 1.0 + 0.12 * sin(a * 3.0 + 1.0) + 0.06 * sin(a * 5.0) + rng.randf_range(-0.02, 0.02)
-		radii.append(wob)
-	# Elliptical lake: scale the unit blob.
+	for k: int in 64:
+		# The blob runs its angle the other way round (z = -sin a).
+		radii.append(Lake.radius_scale(-TAU * float(k) / 64.0))
+	# Elliptical lake: scale the unit blob (same shoreline as the basin). The
+	# shader paints a sand rim over the outer 6 %, so the blob is drawn that
+	# much wider and the sand meets the water where the basin's shore is.
 	b.blob(Vector3.ZERO, radii, Color.WHITE)
 	var mi := MeshInstance3D.new()
 	mi.name = "Lake"
@@ -186,7 +184,8 @@ func _build_lake() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/world_water.gdshader") as Shader
 	mi.material_override = mat
-	mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3(_lake_r.x, 1.0, _lake_r.y)), _lake + Vector3(0.0, 0.06, 0.0))
+	mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3(Lake.RADII.x, 1.0, Lake.RADII.y) * 1.06),
+			Lake.CENTER + Vector3(0.0, Lake.SURFACE_Y + 0.06, 0.0))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
@@ -240,9 +239,7 @@ func _tree_ok(x: float, z: float) -> bool:
 		return false
 	if x < -150.0 and x > -460.0 and z < -820.0 and z > -1020.0:
 		return false
-	var dx := (x - _lake.x) / (_lake_r.x * 1.2)
-	var dz := (z - _lake.z) / (_lake_r.y * 1.2)
-	return dx * dx + dz * dz > 1.0
+	return not Lake.contains(x, z, 60.0)
 
 
 func _scatter_trees(trees: WorldTrees) -> void:

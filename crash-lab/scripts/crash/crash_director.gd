@@ -16,6 +16,10 @@ signal crash_cancelled
 ## keeps braking them after rest().
 const REST_TIME := 1.0
 const REST_SPEED := 1.2
+## A wreck afloat drifts on for a long time at a walking pace (water barely
+## damps slow motion): slower than this (m/s), it has stopped as far as the
+## occupants are concerned. The water keeps acting on it after rest.
+const AFLOAT_REST_SPEED := 3.0
 const STRAGGLER_SHARE := 0.05
 ## Seconds the main wreck alone must be still, if loose parts keep moving.
 const ROOT_REST_TIME := 10.0
@@ -74,6 +78,8 @@ func setup(target: Aircraft, quality: int, max_debris: int) -> void:
 	fx.name = "Fx"
 	add_child(fx)
 	fx.setup(quality)
+	if not aircraft.weather.is_calm():
+		fx.set_wind(aircraft.weather.mean_at(20.0))
 	aircraft.part_detached.connect(_on_part_detached)
 	aircraft.part_impacted.connect(_on_part_impacted)
 	aircraft.part_cracked.connect(_on_part_cracked)
@@ -178,6 +184,23 @@ func _sample_scrapes() -> void:
 			continue
 		fx.set_scrape(slot, part.hit_position, v, clampf(slide / 50.0, 0.25, 1.0))
 		slot += 1
+	# Hull, wings and nacelles skimming the lake throw up a wake.
+	var hydro := aircraft.hydro
+	if hydro.ditched:
+		for i: int in aircraft.parts.size():
+			if slot >= FxPool.SCRAPE_SLOTS:
+				break
+			var part := aircraft.parts[i]
+			if hydro.wet[i] <= 0.0 or part.sleeping:
+				continue
+			var v := part.lin_vel
+			v.y = 0.0
+			var slide := v.length()
+			if slide < 5.0:
+				continue
+			var at := Vector3(part.xf.origin.x, Lake.SURFACE_Y, part.xf.origin.z)
+			fx.set_scrape(slot, at, v, clampf(slide / 40.0, 0.3, 1.0))
+			slot += 1
 	for gear: GearUnit in aircraft.gears:
 		if slot >= FxPool.SCRAPE_SLOTS:
 			break
@@ -216,13 +239,16 @@ func _physics_process(dt: float) -> void:
 	var total_mass := 0.0
 	var moving_mass := 0.0
 	var occupants_moving := false
+	var hydro := aircraft.hydro
 	for i: int in aircraft.parts.size():
 		var part := aircraft.parts[i]
 		total_mass += part.mass
-		if not part.sleeping and part.lin_vel.length_squared() >= REST_SPEED * REST_SPEED:
+		var limit := AFLOAT_REST_SPEED if hydro.wet[i] > 0.0 else REST_SPEED
+		if not part.sleeping and part.lin_vel.length_squared() >= limit * limit:
 			moving_mass += part.mass
 			occupants_moving = occupants_moving or _occupied[i] == 1
 	var root_speed := aircraft.root_part.lin_vel.length()
+	var root_limit := AFLOAT_REST_SPEED if hydro.wet[0] > 0.0 else REST_SPEED
 
 	# An incident, not a crash: nothing structural failed and the aircraft is
 	# flying again. Stand down so the flight simply carries on.
@@ -242,10 +268,10 @@ func _physics_process(dt: float) -> void:
 
 	# Settled: the heavy wreckage still, or the main wreck still for a long
 	# while with only stragglers moving. There is no time limit while it moves.
-	var still := not driven and root_speed < REST_SPEED and not occupants_moving \
+	var still := not driven and root_speed < root_limit and not occupants_moving \
 			and moving_mass <= total_mass * STRAGGLER_SHARE
 	_still_time = _still_time + dt if still else 0.0
-	_root_still_time = _root_still_time + dt if root_speed < REST_SPEED and not driven else 0.0
+	_root_still_time = _root_still_time + dt if root_speed < root_limit and not driven else 0.0
 	if _still_time >= REST_TIME or _root_still_time >= ROOT_REST_TIME:
 		settled = true
 		aircraft.rest()

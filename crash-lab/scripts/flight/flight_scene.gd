@@ -9,6 +9,10 @@ const RECORD_TAIL := 4.0
 ## Seconds the "WRECK AT REST" message shows. The report itself only opens
 ## when the player taps REPORT.
 const REST_MESSAGE_TIME := 3.0
+## Ditching start: distance (m) from the touchdown point on the lake and the
+## glide path, flown east to west along the lake's long axis.
+const DITCH_DISTANCE := 3200.0
+const DITCH_GLIDE_DEG := 3.0
 
 ## True while the report holds the flight paused (opened before rest).
 var _report_paused: bool = false
@@ -45,6 +49,8 @@ func _ready() -> void:
 	add_child(aircraft)
 	aircraft.max_freds = _settings.max_freds()
 	aircraft.auto_trim = _settings.auto_trim
+	aircraft.weather.configure(_settings.wind_strength, _settings.wind_direction,
+			int(Time.get_ticks_usec() % 100000) + 1)
 	_spawn(_game.start_mode)
 
 	director = CrashDirector.new()
@@ -55,6 +61,7 @@ func _ready() -> void:
 	director.crash_settled.connect(_on_crash_settled)
 	director.crash_cancelled.connect(_on_crash_cancelled)
 	aircraft.tyre_burst.connect(func(_g: GearUnit, _p: Vector3) -> void: hud.show_message("TYRE BURST", 2.0))
+	aircraft.ditched.connect(func() -> void: hud.show_message("DITCHED", 2.5))
 
 	recorder = CrashRecorder.new()
 	recorder.name = "CrashRecorder"
@@ -116,7 +123,10 @@ func _ready() -> void:
 	report_screen.hangar_requested.connect(_on_hangar)
 	report_screen.close_requested.connect(_close_report)
 	recorder.playback_progress.connect(report_screen.set_replay_progress)
-	hud.show_message("%s  -  %s" % [def.display_name, GameState.START_MODE_NAMES[_game.start_mode]], 3.0)
+	var weather := aircraft.weather
+	var wind_note := "" if weather.is_calm() else "  -  WIND %s FROM %03d" % [
+			Weather.PRESET_NAMES[weather.preset].to_upper(), roundi(weather.from_deg())]
+	hud.show_message("%s  -  %s%s" % [def.display_name, GameState.START_MODE_NAMES[_game.start_mode], wind_note], 3.0)
 	print("Flight ready: %s, %d parts, %d surfaces" % [def.id, aircraft.parts.size(), aircraft.surfaces.size()])
 
 
@@ -153,6 +163,22 @@ func _spawn(mode: GameState.StartMode) -> void:
 			aircraft.set_initial_velocity(Vector3(0.0, -speed * sin(deg_to_rad(3.0)),
 					-speed * cos(deg_to_rad(3.0))))
 			aircraft.configure_airborne(0.42, true, def.flap_steps_deg.size() - 1)
+		GameState.StartMode.DITCHING:
+			# Gear up, full flap, on a glide path to the eastern end of the lake,
+			# heading west along its long axis: about 1 km of water ahead. The
+			# path crosses the airfield at 85-95 m, clear of the tower and radar.
+			# Thrust is set for the 3 deg path with the gear up: hands off, every
+			# type touches down on the lake; the A350 floats furthest and runs
+			# out of water unless flown down a little earlier.
+			var touchdown := Lake.CENTER + Vector3(Lake.RADII.x * 0.72, 0.0, 0.0)
+			var speed := def.v_rotate * 1.05
+			var g := deg_to_rad(DITCH_GLIDE_DEG)
+			var basis := Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, deg_to_rad(3.0))
+			aircraft.global_transform = Transform3D(basis, touchdown + Vector3(DITCH_DISTANCE,
+					Lake.SURFACE_Y + DITCH_DISTANCE * tan(g) + def.ground_clearance, 0.0))
+			aircraft.setup(def)
+			aircraft.set_initial_velocity(Vector3(-speed * cos(g), -speed * sin(g), 0.0))
+			aircraft.configure_airborne(0.15, false, def.flap_steps_deg.size() - 1)
 		_:
 			aircraft.global_transform = Transform3D(Basis.IDENTITY,
 					start + Vector3(0.0, def.ground_clearance, 0.0))

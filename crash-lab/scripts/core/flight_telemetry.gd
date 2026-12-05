@@ -7,6 +7,12 @@ extends RefCounted
 var tas: float = 0.0
 var ias: float = 0.0
 var mach: float = 0.0
+## Speed over the ground (horizontal), m/s, and the wind at the aircraft
+## (world frame, the air's velocity), m/s.
+var ground_speed: float = 0.0
+var wind := Vector3.ZERO
+## The hull is in the lake.
+var in_water: bool = false
 ## Wing angle of attack and sideslip, degrees.
 var aoa_deg: float = 0.0
 var sideslip_deg: float = 0.0

@@ -16,10 +16,12 @@ var peak_g_axes: Vector3          ## x lateral, y vertical, z fore-aft, in g
 var hic: float = 0.0
 var intrusion: float = 0.0        ## 0..1 fraction of survivable space lost
 var fire: float = 0.0             ## 0..1 fire exposure
+var water: float = 0.0            ## 0..1 drowning exposure (ditched only)
 var ejected: bool = false
 var p_decel: float = 0.0          ## 0..1 probability of fatal injury from each cause
 var p_head: float = 0.0
 var p_intrusion: float = 0.0
 var p_fire: float = 0.0
+var p_drown: float = 0.0
 var survival: float = 1.0         ## 0..1
-var cause: String = ""            ## "Deceleration", "Head impact", "Structure", "Fire", "Ejected" or ""
+var cause: String = ""            ## "Deceleration", "Head impact", "Structure", "Fire", "Drowning", "Ejected" or ""

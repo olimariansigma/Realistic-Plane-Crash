@@ -35,6 +35,8 @@ const STAT_ROWS: Array[Array] = [
 var _value_labels: Array[Label] = []
 var _bars: Array[ProgressBar] = []
 var _start_buttons: Array[Button] = []
+var _wind_strength: Button
+var _wind_direction: Button
 var _launch_enabled_by_loading: bool = false
 var _accent: Color = UiStyle.ACCENT
 var _touch_id: Array[int] = [-1, -1]
@@ -68,6 +70,7 @@ func _ready() -> void:
 		label.add_theme_constant_override(&"shadow_offset_y", 1)
 	_build_stats()
 	_build_start_buttons()
+	_build_wind_buttons()
 	%PrevButton.pressed.connect(previous_requested.emit)
 	%NextButton.pressed.connect(next_requested.emit)
 	_launch.pressed.connect(launch_requested.emit)
@@ -152,13 +155,60 @@ func _build_start_buttons() -> void:
 		b.text = GameState.START_MODE_NAMES[i]
 		b.toggle_mode = true
 		b.button_group = group
-		b.custom_minimum_size = Vector2(0, 64)
+		b.custom_minimum_size = Vector2(0, 56)
 		b.button_pressed = i == 0
 		UiStyle.style_button(b)
 		b.pressed.connect(_on_start_pressed.bind(i))
 		box.add_child(b)
 		b.owner = self
 		_start_buttons.append(b)
+
+
+## Weather for the next flight: tap to step through strength and direction.
+## Stored in the settings, so the choice survives a restart.
+func _build_wind_buttons() -> void:
+	var col: VBoxContainer = %StartModes.get_parent()
+	var at: int = %StartModes.get_index() + 1
+	var caption := Label.new()
+	caption.name = "WindCaption"
+	caption.text = "WIND"
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.add_theme_font_size_override(&"font_size", 16)
+	caption.add_theme_color_override(&"font_color", UiStyle.TEXT)
+	col.add_child(caption)
+	col.move_child(caption, at)
+	_wind_strength = _wind_button("WindStrength", col, at + 1)
+	_wind_strength.pressed.connect(func() -> void: _step_wind(&"wind_strength", Weather.PRESET_NAMES.size()))
+	_wind_direction = _wind_button("WindDirection", col, at + 2)
+	_wind_direction.pressed.connect(func() -> void: _step_wind(&"wind_direction", Weather.DIRECTION_NAMES.size()))
+	refresh_wind()
+
+
+func _wind_button(node_name: String, col: VBoxContainer, at: int) -> Button:
+	var b := Button.new()
+	b.name = node_name
+	b.unique_name_in_owner = true
+	b.custom_minimum_size = Vector2(0, 52)
+	UiStyle.style_button(b)
+	col.add_child(b)
+	col.move_child(b, at)
+	b.owner = self
+	return b
+
+
+func _step_wind(key: StringName, count: int) -> void:
+	var settings := SettingsStore.instance()
+	settings.set_value(key, (int(settings.get(key)) + 1) % count)
+	settings.save()
+	refresh_wind()
+
+
+## Shows the stored weather choice on the two wind buttons.
+func refresh_wind() -> void:
+	var settings := SettingsStore.instance()
+	_wind_strength.text = Weather.PRESET_NAMES[settings.wind_strength].to_upper()
+	_wind_direction.text = Weather.DIRECTION_NAMES[settings.wind_direction].to_upper()
+	_wind_direction.disabled = settings.wind_strength == 0
 
 
 func _on_start_pressed(mode: int) -> void:

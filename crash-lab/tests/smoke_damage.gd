@@ -11,6 +11,8 @@ extends SceneTree
 ##  4. Both tailplanes torn off: pitch must diverge.
 ##  5. Elevators torn off (aircraft with hinged elevators): the stick must
 ##     stop moving the nose.
+##  6. A flock of birds through every engine: thrust must collapse (each
+##     engine damaged or stopped) while the airframe flies on.
 
 const SETTLE := 3.0
 
@@ -26,6 +28,7 @@ var _pitch0 := 0.0
 var _max_pitch_dev := 0.0
 var _prev_roll := 0.0
 var _pitch_at_pull := 0.0
+var _thrust_before := 0.0
 var _summary: PackedStringArray = []
 
 
@@ -113,6 +116,10 @@ func _physics_process(dt: float) -> bool:
 			4:
 				_strip(_part(&"hstab_l"), true)
 				_strip(_part(&"hstab_r"), true)
+			5:
+				_thrust_before = _total_thrust()
+				if not _aircraft.trigger_failure(Aircraft.Failure.BIRD_STRIKE, -1):
+					return _fail("a bird strike could not be triggered")
 	if _t > SETTLE:
 		_max_roll = maxf(_max_roll, absf(tm.roll_deg))
 		_max_pitch_dev = maxf(_max_pitch_dev, absf(tm.pitch_deg - _pitch0))
@@ -157,7 +164,8 @@ func _physics_process(dt: float) -> bool:
 					hinged = true
 			if not hinged:
 				_summary.append("all-moving tail: no separate elevators to lose")
-				return _pass()
+				_begin(5)
+				return false
 			if _t > SETTLE + 1.0 and _t < SETTLE + 1.0 + dt * 1.5:
 				_pitch_at_pull = tm.pitch_deg
 				_aircraft.auto_trim = false
@@ -168,8 +176,31 @@ func _physics_process(dt: float) -> bool:
 				if gained > 3.0:
 					return _fail("with the elevators torn off, full back stick still raised the nose %.1f deg" % gained)
 				_summary.append("elevators off: full stick moved the nose %.1f deg" % gained)
+				_begin(5)
+		5:
+			if _t > SETTLE + 10.0:
+				var after := _total_thrust()
+				var stopped := 0
+				for e: EngineUnit in _aircraft.engines:
+					if not e.running:
+						stopped += 1
+					elif e.health > 0.6:
+						return _fail("an engine came through a flock of birds at %.0f %% health" % (e.health * 100.0))
+				if after > _thrust_before * 0.6:
+					return _fail("a flock through every engine left %.0f %% of the thrust" % (after / _thrust_before * 100.0))
+				if _aircraft.joints_alive != _aircraft.parts.size() - 1:
+					return _fail("a bird strike broke the airframe")
+				_summary.append("bird strike: %d/%d engines stopped, %.0f %% thrust left"
+						% [stopped, _aircraft.engines.size(), after / maxf(_thrust_before, 1.0) * 100.0])
 				return _pass()
 	return false
+
+
+func _total_thrust() -> float:
+	var sum := 0.0
+	for e: EngineUnit in _aircraft.engines:
+		sum += e.thrust
+	return sum
 
 
 func _pass() -> bool:

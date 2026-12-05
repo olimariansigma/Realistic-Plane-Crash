@@ -6,13 +6,13 @@ source "$(dirname "$0")/_env.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 JOBS="${SMOKE_JOBS:-3}"
 
-# One line per job: "<test file> <aircraft id or ->". The flight, crash and
-# damage tests run once for every shipped aircraft.
+# One line per job: "<test file> <aircraft id or ->". The flight, crash,
+# damage, water and weather tests run once for every shipped aircraft.
 : > "$TMP/jobs"
 for t in "$PROJECT_DIR"/tests/smoke_*.gd; do
   name="$(basename "$t")"
   case "$name" in
-    smoke_flight.gd|smoke_crash.gd|smoke_damage.gd)
+    smoke_flight.gd|smoke_crash.gd|smoke_damage.gd|smoke_water.gd|smoke_weather.gd)
       for def in "$PROJECT_DIR"/data/aircraft/*.tres; do
         echo "$name $(basename "$def" .tres)" >> "$TMP/jobs"
       done ;;

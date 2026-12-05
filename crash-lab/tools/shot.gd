@@ -1,7 +1,7 @@
 extends SceneTree
 ## Developer tool: renders the flight scene offscreen and saves a PNG.
 ## Needs a display and a Vulkan driver; on a headless box use Xvfb + lavapipe:
-##   xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway|air|approach|dive|hangar> <seconds> <out.png> [cam_mode] [yaw] [pitch] [zoom]
+##   xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway|air|approach|dive|lake|hangar> <seconds> <out.png> [cam_mode] [yaw] [pitch] [zoom]
 
 var _scene: FlightScene
 var _t := 0.0
@@ -21,7 +21,8 @@ func _process(delta: float) -> bool:
 		game.selected_id = args[0] if args.size() > 0 else "abius_a320"
 		var mode: String = args[1] if args.size() > 1 else "runway"
 		game.start_mode = GameState.StartMode.AIRBORNE if mode in ["air", "dive"] else (
-				GameState.StartMode.APPROACH if mode == "approach" else GameState.StartMode.RUNWAY)
+				GameState.StartMode.APPROACH if mode == "approach" else (
+				GameState.StartMode.DITCHING if mode == "lake" else GameState.StartMode.RUNWAY))
 		_seconds = float(args[2]) if args.size() > 2 else 1.0
 		_out = args[3] if args.size() > 3 else _out
 		root.size = Vector2i(1280, 720)
@@ -37,6 +38,13 @@ func _process(delta: float) -> bool:
 			var v := _scene.def.v_cruise * 0.75
 			_scene.aircraft.teleport(Transform3D(basis, World.RUNWAY_START + Vector3(0.0, 120.0, -300.0)),
 					basis * Vector3(0.0, 0.0, -v))
+		if mode == "lake":
+			# Ditching, a few metres above the lake heading west along it: the
+			# hull meets the water about a second in.
+			var basis := Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, deg_to_rad(8.0))
+			var at := Lake.CENTER + Vector3(Lake.RADII.x * 0.72, Lake.SURFACE_Y + _scene.def.ground_clearance + 2.5, 0.0)
+			_scene.aircraft.teleport(Transform3D(basis, at), Vector3(-_scene.def.v_rotate * 0.95, -2.0, 0.0))
+			_scene.aircraft.controls.throttle = 0.0
 		return false
 	_t += delta
 	if _hangar != null and args.size() > 4 and _t > 0.6 and not _cut_sent:

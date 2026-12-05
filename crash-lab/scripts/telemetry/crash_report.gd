@@ -16,6 +16,7 @@ var joints_total: int = 0
 var skin_lost: int = 0
 var skin_total: int = 0
 var fires: int = 0
+var ditched: bool = false             ## came down in the lake
 var seats: Array[SeatResult] = []
 var freds: Array[FredResult] = []
 var survival_overall: float = 1.0     ## mean of seat survival

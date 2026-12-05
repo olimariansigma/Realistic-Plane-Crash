@@ -24,7 +24,7 @@ const IMPACT_ROWS: Array[String] = [
 	"Speed", "Vertical speed", "Flight path", "Pitch", "Roll", "Peak G",
 	"Time to rest", "Joints broken", "Skin panels lost", "Fires", "Expected survivors",
 ]
-const PROB_ROWS: Array[String] = ["Deceleration", "Head impact", "Structure", "Fire"]
+const PROB_ROWS: Array[String] = ["Deceleration", "Head impact", "Structure", "Fire", "Drowning"]
 const LIMB_COUNT: int = 9
 const IMPACT_VALUE_SIZE: int = 18
 
@@ -90,7 +90,7 @@ func show_report(report: CrashReport) -> void:
 	visible = true
 	show_replay_controls(false)
 	_aircraft_label.text = report.aircraft_name
-	_verdict_label.text = report.verdict
+	_verdict_label.text = ("Ditched in the lake.  " if report.ditched else "") + report.verdict
 	var pct: int = roundi(report.survival_overall * 100.0)
 	_overall_label.text = "%d%%" % pct
 	_overall_label.add_theme_color_override("font_color", _survival_color(report.survival_overall))
@@ -162,7 +162,9 @@ func _select(index: int) -> void:
 	_detail_hic.text = "HIC %.0f" % s.hic
 	_detail_intrusion.text = "Intrusion %d%%" % roundi(s.intrusion * 100.0)
 	_detail_fire.text = "Fire %d%%" % roundi(s.fire * 100.0)
-	var probs: Array[float] = [s.p_decel, s.p_head, s.p_intrusion, s.p_fire]
+	if _report.ditched:
+		_detail_fire.text += "   Water %d%%" % roundi(s.water * 100.0)
+	var probs: Array[float] = [s.p_decel, s.p_head, s.p_intrusion, s.p_fire, s.p_drown]
 	for i: int in probs.size():
 		_prob_bars[i].value = probs[i]
 		_prob_values[i].text = "%d%%" % roundi(probs[i] * 100.0)

@@ -170,7 +170,7 @@ func _process(delta: float) -> void:
 			_drive(p, 0.0, 1.0)
 	for i: int in _fire.size():
 		var source := fx.fire_source(i)
-		if source != null and is_instance_valid(source.part):
+		if source != null and is_instance_valid(source.part) and not source.extinguished:
 			_fire[i].global_position = source.world_position()
 			_drive(_fire[i], 0.4 + 0.6 * source.intensity, 1.0)
 		else:

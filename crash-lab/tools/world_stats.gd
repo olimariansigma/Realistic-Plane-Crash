@@ -38,7 +38,7 @@ func _process(_delta: float) -> bool:
 			# threshold to 1 km past the far end.
 			if shape.shape is BoxShape3D and absf(at.x) < 75.0 + (shape.shape as BoxShape3D).size.x * 0.5 \
 					and at.z < World.RUNWAY_START.z + 1100.0 and at.z > World.RUNWAY_START.z - World.RUNWAY_LENGTH - 900.0 \
-					and node.get_parent().name != &"Ground":
+					and not String(node.get_parent().name).begins_with("Ground"):
 				intruders.append("%s at %s" % [node.get_parent().name, at])
 	print("WORLD: %d meshes + %d multimeshes (%d instances), ~%d k triangles, %d colliders" %
 			[meshes, multimeshes, instances, triangles / 1000, colliders])

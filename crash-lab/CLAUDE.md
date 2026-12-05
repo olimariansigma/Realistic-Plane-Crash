@@ -15,7 +15,7 @@ All commands run from `crash-lab/` (the Godot project root).
 |---|---|
 | `tools/setup_toolchain.sh` | Idempotent. Installs anything missing: Godot 4.4.1, export templates, JDK 17, Android SDK/NDK, debug keystore, editor settings. |
 | `tools/check.sh` | Gate 1. `--import` plus `--check-only` on every `.gd`; any error fails. |
-| `tools/smoke.sh` | Gate 2. Runs every `tests/smoke_*.gd` headless at fixed 60 FPS (flight, crash and damage tests once per aircraft, `SMOKE_JOBS` at a time, default 3), then `tools/playtest.sh`. |
+| `tools/smoke.sh` | Gate 2. Runs every `tests/smoke_*.gd` headless at fixed 60 FPS (flight, crash, damage, water and weather tests once per aircraft, `SMOKE_JOBS` at a time, default 3), then `tools/playtest.sh`. |
 | `tools/playtest.sh [next-taps] [shot dir]` | Plays the real game with synthetic touches: hangar, launch, take-off, crash, report, replay, restart, hangar. With a shot dir it renders under xvfb at a phone aspect ratio and saves a picture per stage. |
 | `tools/calibrate.sh` | Flies every aircraft, writes the level-flight trim and throttle to `data/aircraft/calibration.json` and regenerates the defs. Run after changing aerodynamics or the fleet. |
 | `tools/export_apk.sh [debug\|release]` | Gate 3. Exports `build/crash-lab-<mode>.apk`, verifies the signature and the 150 MB budget. |
@@ -26,7 +26,7 @@ All commands run from `crash-lab/` (the Godot project root).
 | `godot --headless --path . -s res://tools/gen_atlas.gd` | Repaints `assets/atlas.png`. Keep its `.import` at VRAM compression, high quality, mipmaps on. |
 | `godot --headless --path . --fixed-fps 60 -s res://tools/bench.gd -- <id>` | Simulation frame-time benchmark: cruise, crash, wreck at rest. |
 | `CRASHLAB_LOADS=1 godot ... -s res://tests/smoke_flight.gd -- <id>` | Same test, plus every joint's peak load ratio (also prints seat detail in `smoke_crash.gd`). |
-| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in. |
+| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|lake\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `lake` starts it a few metres above the lake, ditching. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
 Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
@@ -43,6 +43,10 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
 8. **First device feedback** - done: nine real types (Abius/Bing/Lockhid),
    damage aerodynamics, Mach effects, rolling replay, incident recovery,
    detailed world, single-threaded loading, end-to-end playtest.
+9. **Water, weather, birds** - done: the lake is real water (buoyancy,
+   hydrodynamic drag, slamming, flooding, drowning risk) with a Ditching start,
+   wind/shear/turbulence presets in the hangar, bird-strike failures.
+   Gates 1-2 green; gate 3 not run (no Android SDK on that build machine).
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
@@ -56,16 +60,16 @@ data/airfoils/      AirfoilDef .tres: section CL/CD curves
 docs/               INJURY_MODEL.md
 scenes/             boot, hangar, flight, ui/*.tscn
 scripts/
-  core/             GameState and SettingsStore autoloads, ControlState, FlightTelemetry,
+  core/             GameState and SettingsStore autoloads, ControlState, FlightTelemetry, Weather,
                     Autoplay (scripted play-through, test only)
   aircraft/         defs/, MeshFactory, AirframeBuilder, Aircraft, AircraftPart,
-                    AeroSurface, EngineUnit, GearUnit, SkinPiece
+                    AeroSurface, EngineUnit, GearUnit, SkinPiece, Hydrodynamics
   crash/            StructureMonitor, CrashDirector, ChunkPool, DebrisPool, FxPool, FireSource
   occupants/        Cabin, Seat, Fred
   telemetry/        InjuryModel, CrashReport (+ SeatResult, FredResult), CrashRecorder
   flight/           FlightScene, CameraRig
   hangar/           Hangar
-  world/            World (sky, ground, runway, lake, ridge), WorldAirport, WorldCity,
+  world/            World (sky, ground, runway, lake, ridge), Lake, WorldAirport, WorldCity,
                     WorldBoxes / WorldTrees (MultiMesh batches), WorldColliders, WorldMeshBuilder
   ui/               controls/, hud/, hangar/, report/, settings
 shaders/            airframe (crumple, cutaway, atlas), interior, ground, runway, hangar_wall,
@@ -109,8 +113,14 @@ built is marked *(planned)*.
   (65 % of break, from 27 %).
 - **Failures** (`FailurePanel`, FAIL button; `Aircraft.trigger_failure`):
   flight controls jam (surfaces freeze), each engine flame-out / fire /
-  separate, each fuselage section, wing panel, tail surface crack or break
+  separate / bird strike, a bird strike through every engine at once (a
+  flock), each fuselage section, wing panel, tail surface crack or break
   off, each gear burst tyres / collapse. Built from the aircraft's parts.
+  A bird strike (`Aircraft._bird_strike`, `EngineUnit.ingest_birds`) takes
+  engine health down by severity (0.4-1 for one engine, 0.75-1 for a flock),
+  stops the engine with a chance of 0.8 x severity and lights it with
+  0.12 x severity; the nose takes a dent. A flock leaves every type with
+  under 60 % of its thrust (`smoke_damage.gd` case 6).
   Burning parts lose joint strength (0.4 %/s of capacity at full fire).
   A burning engine surges and loses thrust over ~25 s (`EngineUnit.health`)
   then fails; a stopped engine windmills (drag 0.55 x its frontal area), so
@@ -169,7 +179,60 @@ built is marked *(planned)*.
     throttle is above 30 %, for 2 s, on a braked gear on the ground. On the rims the gear sits 40 % of a wheel
     radius lower, drags with mu 0.1 and has half the side grip.
   - Bluff-body drag per part from `drag_area`, ISA density with altitude.
-  - Not modelled: propwash, wind, Reynolds effects, aeroelasticity.
+  - Wind (`Weather`, see below): every aerodynamic force (strips, engine
+    Mach lapse, windmilling, bluff-body drag) uses the airspeed, the
+    part's velocity minus the wind at that part, sampled once per part per
+    tick (`Aircraft.part_wind`). Gear, ground and water see ground speed.
+    The HUD shows airspeed, plus a WIND line (direction from, knots).
+  - Not modelled: propwash, Reynolds effects, aeroelasticity.
+- **Weather** (`scripts/core/weather.gd`; hangar WIND strength and direction
+  buttons, saved in settings). Presets Calm / Light / Moderate / Strong /
+  Storm: 0 / 4 / 9 / 15 / 22 m/s mean at 10 m, turbulence sigma 0 / 0.5 /
+  1.3 / 2.4 / 4 m/s, gust swell 0-40 % of the mean. Direction relative to
+  the runway: headwind, from left, from right, tailwind, random.
+  - Mean wind follows the 1/7 power-law boundary layer up to 600 m, so a
+    descent meets wind shear.
+  - Turbulence is a frozen field carried with the wind: three octaves (220,
+    70, 24 m) of plane waves per axis. Wingtips meet different gusts, which
+    rolls the aircraft. Vertical gusts are damped below 60 m and the field
+    fades above 1-3 km.
+  - Measured (`tests/smoke_weather.gd`): a 9 m/s crosswind at cruise gives
+    the wind-triangle drift within 2 deg with under 3 deg of sideslip;
+    storm turbulence gives a load factor of about +/-0.4-0.5 g and breaks
+    nothing.
+- **Water** (`scripts/world/lake.gd`, `scripts/aircraft/hydrodynamics.gd`).
+  The lake (`Lake`: centre (-1800, 0, -300), 560 x 380 m, 10 m deep, banks
+  at 0.18) is a hole in the ground collider: four ground slabs around it, a
+  bed and 48 bank sector hulls. `Lake.contains/depth_at` answer for any
+  point. Over it, ground height for ground effect is the water surface.
+  - `Hydrodynamics` cuts each part into samples (body slices, panel strips,
+    wheel trucks) and applies buoyancy, cross-flow drag, skin friction, wave
+    and spray drag, nose / intake / open-end pressure and plate normal
+    loads through `push_force`, so the structure monitor sees them and
+    joints break from water loads. Each drag impulse is capped at half the
+    sample's momentum. The nose's drag coefficient rises from 0.25 to 0.9
+    between 30 and 80 m/s entry (a crushed nose scoops water).
+  - Slamming above 9 m/s normal entry puts 10 % of the energy taken out
+    into the part's crush energy (dents, skin, fragmentation), through
+    `Aircraft._water_hit`.
+  - Parts flood through leaks, torn skin and broken ends; flooded volume
+    stops floating. Engines with wet > 0.2 flame out, fires on parts with
+    wet > 0.3 go out (`FireSource.extinguished`). Spray at entry, wake from
+    parts sliding on the surface (`FxPool` splash and wake emitters).
+  - The wreck at rest on water: wet parts count as at rest below 3 m/s
+    (`CrashDirector.AFLOAT_REST_SPEED`); after `rest()` the water keeps
+    acting (`hydro.apply(dt, true)`, direct forces) and a sinking part is
+    kept awake. The report adds a drowning risk (`docs/INJURY_MODEL.md`).
+  - **Ditching start** (`GameState.StartMode.DITCHING`): 3.2 km out on a
+    3 deg glide down the lake's long axis, gear up, last flap setting,
+    throttle 0.15. Hands off every type touches down on the water and all
+    but the A350 stop in it; the A350 floats furthest and runs onto the west
+    shore unless flown down earlier.
+  - Measured (`tests/smoke_water.gd`, hands-off ditching at v_rotate x 0.95,
+    8 deg nose up, 2 m/s sink): airliners stop in 309-511 m with 98-100 %
+    survival and float; the F-16 stops in 157 m at 14 g, 69 %. A cruise
+    dive into the lake breaks 13-19 joints and nobody survives. An airliner
+    with its tail broken off keeps floating while the tail floods.
 - **Scene flow.** `Game` autoload (`GameState`) shows a loading overlay,
   generates the aircraft's meshes a 7 ms slice per frame, then loads and
   switches scene. Everything is on the main thread: threaded loading was
@@ -310,10 +373,11 @@ built is marked *(planned)*.
     last tick before the crash. `Cabin` logs peak g per seat (total and by
     seat axis); `Fred` logs peak g per limb, HIC, mount stroke and restraint
     load.
-  - `InjuryModel.build_report()` turns that into a `CrashReport`: four
+  - `InjuryModel.build_report()` turns that into a `CrashReport`: five
     independent risks per seat (deceleration by axis after Eiband, head by
     the NHTSA HIC curve, structural intrusion from dents and fuselage breaks,
-    fire by distance and incapacitation) plus restraint failure. Full
+    fire by distance and incapacitation, drowning after a ditching) plus
+    restraint failure. Full
     derivation and every constant: `docs/INJURY_MODEL.md`.
   - Measured outcomes, in order of severity: firm landing 100 %, gear-up
     belly landing 99-100 %, 30 m flat drop 23-80 % by type, cruise dive 0 %.
@@ -329,7 +393,7 @@ built is marked *(planned)*.
 - **World** (`scripts/world/`). Built in code, static colliders only. An
   airfield (tower, terminal with jet bridges, hangars, apron, taxiways,
   approach lights), a city grid of textured blocks east of the departure
-  path, farmland, forests, a lake and a ridge. Buildings and trees are
+  path, farmland, forests, a lake of real water (see Water) and a ridge. Buildings and trees are
   MultiMesh batches drawn with procedural shaders (windows, roofs, road
   markings), so the whole world is about a dozen draw calls and adds nothing
   to the APK. The runway corridor is kept clear of obstacles.
@@ -519,6 +583,20 @@ Made without asking, per the brief. Revisit if they stop fitting.
 - **Never joint a frozen body to a moving one.** Dormant FRED limbs are
   frozen; their joints are created unwired and only get node paths in
   `Fred.activate()`. Wired earlier, the belt would pin the fuselage in place.
+
+- **`WorldMeshBuilder.blob()` faces must wind clockwise seen from above.**
+  It emitted them counter-clockwise, so the lake was back-face culled and
+  had never been visible; the fix flipped the index order.
+- **A static factory that calls its own class's `new()` leaks the script.**
+  `static func make() -> Weather: return Weather.new()` left "1 resources
+  still in use" at exit. Use an instance method (`Weather.configure`).
+- **A new `class_name` needs `--import`** before tests or `--check-only`
+  can resolve it.
+- **Stowed gear hangs below the belly.** The water module skips a gear leg
+  that is retracted (joint intact, `gear_ratio < 0.5`); otherwise the
+  stowed leg took the water drag of a full wheel truck and tore off.
+- **Ground slabs are all named `Ground*`.** `tools/world_stats.gd` tells the
+  ground from runway intruders by that prefix.
 
 - **`set -e` ignores failures inside `&&` chains.** `tools/gate.sh` once
   printed ALL GATES PASS after a smoke failure; each gate is now checked

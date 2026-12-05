@@ -10,6 +10,8 @@ var local_pos: Vector3
 var intensity: float = 0.5
 ## Aircraft.sim_time when it lit.
 var start_time: float = 0.0
+## Put out by water: no longer burning, no longer reaching anyone.
+var extinguished: bool = false
 
 
 func world_position() -> Vector3:

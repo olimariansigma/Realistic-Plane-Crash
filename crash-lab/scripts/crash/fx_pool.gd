@@ -5,6 +5,8 @@ extends Node3D
 ## during a crash.
 
 const DUST_COUNT := 6
+## One-shot water plumes (slams, parts hitting the lake).
+const SPLASH_COUNT := 4
 ## Simultaneous metal-on-ground scrapes with sparks (concrete) or a spray of
 ## soil (grass).
 const SCRAPE_SLOTS := 4
@@ -21,9 +23,13 @@ var _dust_next: int = 0
 var _blob: GradientTexture2D
 var _spark: Array[GPUParticles3D] = []
 var _spray: Array[GPUParticles3D] = []
+## White water thrown up by anything skimming the lake, one per scrape slot.
+var _wake: Array[GPUParticles3D] = []
+var _splash: Array[GPUParticles3D] = []
+var _splash_next: int = 0
 var _scrape_frames: PackedInt32Array = PackedInt32Array()
-## Each scrape slot's last position, rate 0..1 and whether it is on concrete,
-## for the sound.
+## Each scrape slot's last position, rate 0..1 and surface (0 soil, 1
+## concrete, 2 water), for the sound.
 var scrape_pos: PackedVector3Array = PackedVector3Array()
 var scrape_rate: PackedFloat32Array = PackedFloat32Array()
 var scrape_paved: PackedByteArray = PackedByteArray()
@@ -59,6 +65,10 @@ func setup(quality: int) -> void:
 		spray.emitting = false
 		add_child(spray)
 		_spray.append(spray)
+		var wake := _make_emitter("Wake%d" % k, int(48.0 * density), 1.8, _wake_process(), _billboard(false), 1.6)
+		wake.emitting = false
+		add_child(wake)
+		_wake.append(wake)
 	_scrape_frames.resize(SCRAPE_SLOTS)
 	_scrape_frames.fill(0)
 	scrape_pos.resize(SCRAPE_SLOTS)
@@ -71,6 +81,23 @@ func setup(quality: int) -> void:
 		dust.emitting = false
 		add_child(dust)
 		_dust.append(dust)
+	for i: int in SPLASH_COUNT:
+		var splash := _make_emitter("Splash%d" % i, int(40.0 * density), 2.6, _splash_process(), _billboard(false), 3.0)
+		splash.one_shot = true
+		splash.explosiveness = 0.85
+		splash.emitting = false
+		add_child(splash)
+		_splash.append(splash)
+
+
+## Leans the smoke columns and dust downwind. `wind` is the mean wind near
+## the ground (m/s, world frame).
+func set_wind(wind: Vector3) -> void:
+	var drift := Vector3(wind.x, 0.0, wind.z) * 0.35
+	for smoke: GPUParticles3D in _smoke:
+		(smoke.process_material as ParticleProcessMaterial).gravity = Vector3(1.2, 1.5, 0.4) * 0.3 + drift + Vector3(0.0, 1.1, 0.0)
+	for dust: GPUParticles3D in _dust:
+		(dust.process_material as ParticleProcessMaterial).gravity = Vector3(0.0, -2.5, 0.0) + drift * 0.6
 
 
 func start_fire(source: FireSource) -> void:
@@ -101,6 +128,9 @@ func stop_fires() -> void:
 
 
 func burst_dust(pos: Vector3, size: float) -> void:
+	if _on_water(pos, 3.0):
+		burst_splash(pos, size * 1.4)
+		return
 	var dust := _dust[_dust_next]
 	_dust_next = (_dust_next + 1) % DUST_COUNT
 	dust.global_position = pos
@@ -110,13 +140,29 @@ func burst_dust(pos: Vector3, size: float) -> void:
 	dust.emitting = true
 
 
+## A column of white water at `pos` on the lake.
+func burst_splash(pos: Vector3, size: float) -> void:
+	var splash := _splash[_splash_next]
+	_splash_next = (_splash_next + 1) % SPLASH_COUNT
+	splash.global_position = Vector3(pos.x, Lake.SURFACE_Y + 0.3, pos.z)
+	var s := clampf(size, 0.8, 5.0)
+	splash.scale = Vector3(s, s, s)
+	splash.restart()
+	splash.emitting = true
+
+
+static func _on_water(pos: Vector3, above: float) -> bool:
+	return pos.y < Lake.SURFACE_Y + above and Lake.depth_at(pos.x, pos.z) > 0.3
+
+
 ## A scrape at `pos` sliding at `velocity` (horizontal), `rate` 0..1. Called
 ## every few physics ticks while it lasts; it stops by itself when not renewed.
 func set_scrape(slot: int, pos: Vector3, velocity: Vector3, rate: float) -> void:
-	var paved := World.is_paved(pos)
-	var on := _spark[slot] if paved else _spray[slot]
-	var off := _spray[slot] if paved else _spark[slot]
-	off.emitting = false
+	var surface := 2 if _on_water(pos, 2.0) else (1 if World.is_paved(pos) else 0)
+	var on: GPUParticles3D = [_spray[slot], _spark[slot], _wake[slot]][surface]
+	for e: GPUParticles3D in [_spray[slot], _spark[slot], _wake[slot]]:
+		if e != on:
+			e.emitting = false
 	on.global_position = Vector3(pos.x, maxf(pos.y, 0.05) + 0.1, pos.z)
 	on.amount_ratio = rate
 	# The particles inherit the slide: sparks stream forward and fan out.
@@ -127,7 +173,7 @@ func set_scrape(slot: int, pos: Vector3, velocity: Vector3, rate: float) -> void
 	_scrape_frames[slot] = SCRAPE_HOLD
 	scrape_pos[slot] = pos
 	scrape_rate[slot] = rate
-	scrape_paved[slot] = 1 if paved else 0
+	scrape_paved[slot] = surface
 
 
 func scrape_active(slot: int) -> bool:
@@ -150,10 +196,16 @@ func _process(_delta: float) -> void:
 			if _scrape_frames[k] == 0:
 				_spark[k].emitting = false
 				_spray[k].emitting = false
+				_wake[k].emitting = false
 	# Emitters ride on the burning part; particles stay in world space.
 	for i: int in _fires_used:
 		var source := _fire_source[i]
 		if source == null or not is_instance_valid(source.part):
+			continue
+		if source.extinguished:
+			if _fire[i].emitting:
+				_fire[i].emitting = false
+				_smoke[i].emitting = false
 			continue
 		var pos := source.part.get_global_transform_interpolated() * source.local_pos
 		pos.y = maxf(pos.y, 0.3)
@@ -310,6 +362,48 @@ func _spark_process() -> ParticleProcessMaterial:
 	m.lifetime_randomness = 0.6
 	m.color_ramp = _ramp(
 			[Color(2.5, 1.6, 0.6, 1.0), Color(2.2, 0.8, 0.15, 0.9), Color(0.7, 0.12, 0.02, 0.0)],
+			[0.0, 0.35, 1.0])
+	return m
+
+
+## Spray and spume behind a hull or wing skimming the lake.
+func _wake_process() -> ParticleProcessMaterial:
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 1.6
+	m.direction = Vector3(0.0, 0.6, -1.0)
+	m.spread = 50.0
+	m.initial_velocity_min = 4.0
+	m.initial_velocity_max = 18.0
+	m.gravity = Vector3(0.0, -9.8, 0.0)
+	m.damping_min = 0.5
+	m.damping_max = 1.5
+	m.scale_min = 0.6
+	m.scale_max = 1.6
+	m.scale_curve = _scale_curve([Vector2(0.0, 0.5), Vector2(0.5, 1.2), Vector2(1.0, 2.2)])
+	m.color_ramp = _ramp(
+			[Color(0.95, 0.97, 1.0, 0.85), Color(0.88, 0.92, 0.95, 0.5), Color(0.85, 0.9, 0.95, 0.0)],
+			[0.0, 0.4, 1.0])
+	return m
+
+
+## A plume of water thrown up where something hits the lake.
+func _splash_process() -> ParticleProcessMaterial:
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 2.0
+	m.direction = Vector3.UP
+	m.spread = 28.0
+	m.initial_velocity_min = 8.0
+	m.initial_velocity_max = 24.0
+	m.gravity = Vector3(0.0, -9.8, 0.0)
+	m.damping_min = 0.3
+	m.damping_max = 1.0
+	m.scale_min = 0.7
+	m.scale_max = 1.8
+	m.scale_curve = _scale_curve([Vector2(0.0, 0.4), Vector2(0.4, 1.1), Vector2(1.0, 2.4)])
+	m.color_ramp = _ramp(
+			[Color(1.0, 1.0, 1.0, 0.9), Color(0.9, 0.94, 0.97, 0.55), Color(0.85, 0.9, 0.95, 0.0)],
 			[0.0, 0.35, 1.0])
 	return m
 

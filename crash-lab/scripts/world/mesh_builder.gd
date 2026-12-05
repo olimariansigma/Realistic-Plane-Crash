@@ -189,7 +189,10 @@ func blob(center: Vector3, radii: PackedFloat32Array, color: Color) -> void:
 	for k: int in n:
 		var i1 := first + k
 		var i2 := first + (k + 1) % n
-		_idx.append_array(PackedInt32Array([c_i, i1, i2]))
+		# The rim runs counter-clockwise seen from above; Godot's front faces
+		# are clockwise (as tri() emits them), so the fan goes the other way.
+		# Wound the other way round, the lake was culled from above.
+		_idx.append_array(PackedInt32Array([c_i, i2, i1]))
 
 
 func build() -> ArrayMesh:

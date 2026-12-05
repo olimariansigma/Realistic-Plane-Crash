@@ -13,7 +13,7 @@ const SECTION := "settings"
 const KEYS: Array[StringName] = [
 	&"stick_sensitivity", &"stick_deadzone", &"stick_smoothing", &"invert_pitch",
 	&"gyro_enabled", &"gyro_sensitivity", &"auto_trim", &"units_metric",
-	&"graphics_quality", &"show_fps", &"sound_on",
+	&"graphics_quality", &"show_fps", &"sound_on", &"wind_strength", &"wind_direction",
 ]
 const _DEBRIS: Array[int] = [24, 48, 80]
 const _FREDS: Array[int] = [4, 8, 12]
@@ -33,6 +33,9 @@ var units_metric: bool = false
 var graphics_quality: int = 1
 var show_fps: bool = true
 var sound_on: bool = true
+## Weather for the next flight: Weather.PRESET_NAMES and DIRECTION_NAMES indices.
+var wind_strength: int = 0
+var wind_direction: int = 0
 
 
 ## The autoload node, cached. Falls back to a detached default instance when the
@@ -79,6 +82,8 @@ func reset_defaults() -> void:
 	graphics_quality = 1
 	show_fps = true
 	sound_on = true
+	wind_strength = 0
+	wind_direction = 0
 	changed.emit()
 
 
@@ -120,3 +125,5 @@ func _clamp_all() -> void:
 	stick_smoothing = clampf(stick_smoothing, 0.0, 0.9)
 	gyro_sensitivity = clampf(gyro_sensitivity, 0.5, 2.0)
 	graphics_quality = clampi(graphics_quality, 0, 2)
+	wind_strength = clampi(wind_strength, 0, Weather.PRESET_NAMES.size() - 1)
+	wind_direction = clampi(wind_direction, 0, Weather.DIRECTION_NAMES.size() - 1)

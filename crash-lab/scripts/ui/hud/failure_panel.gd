@@ -1,7 +1,8 @@
 class_name FailurePanel
 extends PanelContainer
 ## The FAIL menu: triggers a failure on any component of the aircraft while it
-## flies (or sits) - engine flame-out, engine fire, an engine, wing, tail or
+## flies (or sits) - engine flame-out, engine fire, a bird strike on one
+## engine or a flock through all of them, an engine, wing, tail or
 ## fuselage section breaking off or cracking, tyres bursting, gear
 ## collapsing, the flight controls jamming. Built in code from the aircraft,
 ## so every type gets the list that matches its parts.
@@ -49,11 +50,14 @@ func setup(aircraft: Aircraft) -> void:
 	scroll.add_child(_list)
 
 	_row("Flight controls", [["JAM", Aircraft.Failure.CONTROLS_JAM, 0]])
+	if aircraft.engines.size() > 0:
+		_row("Bird strike", [["FLOCK - ALL ENGINES", Aircraft.Failure.BIRD_STRIKE, -1]])
 	for i: int in aircraft.engines.size():
 		var part_index := aircraft.engines[i].part.index
 		_row(pretty_name(aircraft.engines[i].part.name), [
 				["FLAME-OUT", Aircraft.Failure.FLAME_OUT, i],
 				["FIRE", Aircraft.Failure.ENGINE_FIRE, i],
+				["BIRDS", Aircraft.Failure.BIRD_STRIKE, i],
 				["SEPARATE", Aircraft.Failure.BREAK_OFF, part_index]])
 	for part: AircraftPart in aircraft.parts:
 		var kind := part.def.kind

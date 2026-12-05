@@ -26,6 +26,8 @@ signal crashed
 ## A fresh hard impact after time in the air, while already crashed (for
 ## example the ground, after a mid-air break-up).
 signal major_impact
+## The airframe (not just a wheel) has touched the lake for the first time.
+signal ditched
 
 const GRAVITY := 9.80665
 const RHO0 := 1.225
@@ -88,6 +90,12 @@ var gears: Array[GearUnit] = []
 var root_part: AircraftPart
 var structure: StructureMonitor
 var cabin: Cabin
+## Water loads, flooding and slamming while any part is in the lake.
+var hydro: Hydrodynamics
+## The air mass: wind, gusts and turbulence (calm unless set before setup()).
+var weather: Weather = Weather.new()
+## Wind at each part this tick (world frame, m/s).
+var part_wind: PackedVector3Array = PackedVector3Array()
 ## How many FRED dummies to seat (set before setup()).
 var max_freds: int = 8
 ## Estimated seconds until the aircraft hits something (large when none).
@@ -167,6 +175,8 @@ var _hinged_pieces: Array[SkinPiece] = []
 var _hinged_parts: Array[AircraftPart] = []
 var _ahead_hit: bool = false
 var _ahead_dist: float = 0.0
+var _slam_out: Array = [Vector3.ZERO, Vector3.ZERO]
+var _ditch_reported: bool = false
 
 
 ## Builds the airframe at this node's current transform. Call once, in-tree.
@@ -235,6 +245,10 @@ func setup(aircraft_def: AircraftDef) -> void:
 	_overlap_query.margin = PAIR_CLEARANCE
 	structure = StructureMonitor.new()
 	structure.setup(parts)
+	hydro = Hydrodynamics.new()
+	hydro.setup(self)
+	part_wind.resize(parts.size())
+	part_wind.fill(Vector3.ZERO)
 	cabin = Cabin.new()
 	cabin.build(self, max_freds)
 
@@ -437,6 +451,12 @@ func _physics_process(dt: float) -> void:
 		if _rest_brake_left > 0.0:
 			_rest_brake_left -= dt
 			_brake_stragglers(dt)
+		if hydro.ditched:
+			# A wreck in the lake keeps floating, filling and going down.
+			hydro.apply(dt, true)
+			for i: int in parts.size():
+				parts[i].can_sleep = not hydro.settling(i)
+			_water_effects()
 		return
 	_ticks += 1
 	var count := parts.size()
@@ -477,13 +497,23 @@ func _physics_process(dt: float) -> void:
 	_agl_ray.global_position = origin
 	_agl_ray.force_raycast_update()
 	ground_y = _agl_ray.get_collision_point().y if _agl_ray.is_colliding() else -10000.0
+	# Over the lake the surface that matters is the water, not its bed.
+	if Lake.contains(origin.x, origin.z):
+		ground_y = maxf(ground_y, Lake.SURFACE_Y)
 	# ISA troposphere density.
 	air_density = RHO0 * pow(maxf(1.0 - 2.2558e-5 * maxf(origin.y, 0.0), 0.1), 4.2559)
 	var rho := air_density
 
 	# Speed of sound falls with temperature (ISA lapse to the tropopause).
 	sound_speed = 340.3 * sqrt(maxf(1.0 - 2.2558e-5 * clampf(origin.y, 0.0, 11000.0), 0.5))
-	var mach := root_part.lin_vel.length() / sound_speed
+	# The air each part moves through. One sample per part: the turbulence's
+	# shortest waves are longer than a part, and a wing's parts are spread
+	# along the span, so the two wingtips still meet different gusts.
+	if not weather.is_calm():
+		for i: int in count:
+			var at := parts[i].xf.origin
+			part_wind[i] = weather.wind_at(Vector3(at.x, at.y - maxf(ground_y, 0.0), at.z), sim_time)
+	var mach := (root_part.lin_vel - part_wind[0]).length() / sound_speed
 
 	# Downwash at the tail: twice the induced angle of the inboard wing, from
 	# the lift those strips made last tick. A wing that is gone, or stripped,
@@ -497,10 +527,11 @@ func _physics_process(dt: float) -> void:
 		downwash *= 2.0 / float(_downwash_sources.size())
 
 	for i: int in surfaces.size():
-		surfaces[i].apply(rho, _act, trim, flap_ratio, spoiler_ratio, ground_y, def, mach, downwash)
+		var s := surfaces[i]
+		s.apply(rho, _act, trim, flap_ratio, spoiler_ratio, ground_y, def, mach, downwash, part_wind[s.part.index])
 	var throttle := clampf(controls.throttle, 0.0, 1.0)
 	for i: int in engines.size():
-		engines[i].apply(throttle, rho, dt, sound_speed)
+		engines[i].apply(throttle, rho, dt, sound_speed, part_wind[engines[i].part.index])
 	var brake := clampf(controls.brake, 0.0, 1.0)
 	for i: int in gears.size():
 		var gear := gears[i]
@@ -510,7 +541,7 @@ func _physics_process(dt: float) -> void:
 			gear.burst_now = false
 			tyre_burst.emit(gear, gear.burst_at)
 		if gear_ratio > 0.02:
-			var v := gear.part.lin_vel
+			var v := gear.part.lin_vel - part_wind[gear.part.index]
 			gear.part.push_central_force(v * (-0.5 * rho * gear.def.drag_area * gear_ratio * v.length()))
 	# Transonic drag rise on the fuselage and nacelles.
 	var body_drag_factor := 1.0 + def.body_wave_drag * smoothstep(0.85, 1.1, mach)
@@ -520,7 +551,7 @@ func _physics_process(dt: float) -> void:
 		if area == Vector3.ZERO:
 			continue
 		var basis := part.xf.basis
-		var v_local := part.lin_vel * basis
+		var v_local := (part.lin_vel - part_wind[i]) * basis
 		# Skin torn off a body exposes frames and cabin: more drag.
 		var rough := body_drag_factor * (1.0 + 1.5 * (1.0 - part.skin_fraction))
 		var f_local := Vector3(
@@ -529,6 +560,8 @@ func _physics_process(dt: float) -> void:
 				-area.z * absf(v_local.z) * v_local.z) * (0.5 * rho * rough)
 		part.push_central_force(basis * f_local)
 
+	hydro.apply(dt)
+	_water_effects()
 	_update_telemetry(dt)
 	_update_arming()
 	cabin.tick(dt)
@@ -633,7 +666,7 @@ func detach(index: int, load_ratio: float) -> void:
 
 
 ## Failure kinds the player can trigger (FailurePanel).
-enum Failure { FLAME_OUT, ENGINE_FIRE, BREAK_OFF, CRACK, TYRES, CONTROLS_JAM }
+enum Failure { FLAME_OUT, ENGINE_FIRE, BREAK_OFF, CRACK, TYRES, CONTROLS_JAM, BIRD_STRIKE }
 
 ## True while the flight controls are jammed (surfaces frozen where they are).
 var controls_jammed: bool = false
@@ -656,6 +689,14 @@ func failure_available(kind: Failure, index: int) -> bool:
 			return index < gears.size() and not gears[index].burst and gears[index].part.joint != null
 		Failure.CONTROLS_JAM:
 			return not controls_jammed
+		Failure.BIRD_STRIKE:
+			# -1: a flock through every engine.
+			if index < 0:
+				for e: EngineUnit in engines:
+					if e.running and e.part.joint != null:
+						return true
+				return false
+			return index < engines.size() and engines[index].running and engines[index].part.joint != null
 	return false
 
 
@@ -682,7 +723,31 @@ func trigger_failure(kind: Failure, index: int) -> bool:
 			tyre_burst.emit(g, g.contact if g.on_ground else g.part.xf.origin)
 		Failure.CONTROLS_JAM:
 			controls_jammed = true
+		Failure.BIRD_STRIKE:
+			_bird_strike(index)
 	return true
+
+
+## A bird strike: one engine (`index`) or, with -1, a flock of large birds
+## through every engine at once (as on US Airways 1549: both engines lost
+## nearly all thrust). The nose takes a hit as well.
+func _bird_strike(index: int) -> void:
+	var flock := index < 0
+	for i: int in engines.size():
+		if not flock and i != index:
+			continue
+		var e := engines[i]
+		if not e.running or e.part.joint == null:
+			continue
+		var severity := _rng.randf_range(0.75, 1.0) if flock else _rng.randf_range(0.4, 1.0)
+		e.ingest_birds(severity, _rng)
+		if _rng.randf() < 0.12 * severity:
+			ignite(e.part, e.local_pos, 0.5)
+	var nose_index := def.find_part(&"fus_nose")
+	var nose := parts[nose_index] if nose_index >= 0 else root_part
+	var front := nose.def.p0 - nose.def.com if nose.def.kind == PartDef.Kind.FUSELAGE else Vector3(0.0, 0.0, -2.0)
+	nose.add_dent(front + Vector3(0.0, 0.0, 0.6), Vector3(0.0, 0.0, 1.0), 0.12 if flock else 0.06)
+	part_dented.emit(nose)
 
 
 ## Starts (or intensifies) a fire on a part at a part-local position.
@@ -769,6 +834,12 @@ func _process_impacts(dt: float) -> void:
 				shed_pieces(part, pick, 1000.0, 1, 4.0, false)
 		if part.crush_energy > 0.0 and part.pieces_left > 0 and (_ticks + i * 5) % 10 == 0:
 			_fragment(part)
+		if hydro.wet[i] > 0.0:
+			if part.def.kind != PartDef.Kind.GEAR:
+				touching = true
+			var slam := hydro.take_slam(i, _slam_out)
+			if slam.x > 0.0:
+				_water_hit(part, _slam_out[0], _slam_out[1], slam.x, slam.y)
 		if part.contact_count == 0 or part.sleeping:
 			continue
 		if part.def.kind != PartDef.Kind.GEAR:
@@ -831,6 +902,45 @@ func _process_impacts(dt: float) -> void:
 		_body_contact_time = maxf(_body_contact_time - dt * 0.5, 0.0)
 	_airborne_time = 0.0 if body_contact else _airborne_time + dt
 	body_contact = touching
+
+
+## Water slamming against a part: the share of the energy that crushes
+## structure (Hydrodynamics.SLAM_SHARE) dents it, tears skin and starts the
+## crash, like a ground impact without the fuel fire.
+func _water_hit(part: AircraftPart, world_pos: Vector3, dir_world: Vector3, energy: float, speed: float) -> void:
+	part.crush_energy += energy
+	if energy < 2.0e4:
+		return
+	if part.def.kind != PartDef.Kind.GEAR:
+		var basis := part.xf.basis
+		var local_pos := (world_pos - part.xf.origin) * basis
+		var depth := energy / (part.mass * GRAVITY * N_CRUSH)
+		part.add_dent(local_pos, dir_world * basis, depth)
+		part_dented.emit(part)
+		shed_pieces(part, local_pos, clampf(1.2 + depth * 2.0, 1.5, 5.0),
+				clampi(int(depth * 2.5) + int(energy / 4.0e5), 0, 6), 2.0 + minf(speed * 0.15, 6.0))
+		if crash_time >= 0.0 and _airborne_time > 1.0 and part.assembly_root == 0:
+			_snapshot_impact()
+			major_impact.emit()
+		_mark_crashed()
+	part_impacted.emit(part, world_pos, dir_world * (energy / maxf(speed, 1.0)), energy)
+
+
+## Engines that swallow water stop; fires under water go out.
+func _water_effects() -> void:
+	if not hydro.ditched:
+		return
+	if not _ditch_reported:
+		_ditch_reported = true
+		ditched.emit()
+	for engine: EngineUnit in engines:
+		if engine.running and hydro.wet[engine.part.index] > 0.2:
+			engine.running = false
+			engine.spool = minf(engine.spool, 0.2)
+	for source: FireSource in fires:
+		if not source.extinguished and is_instance_valid(source.part) and hydro.wet[source.part.index] > 0.3:
+			source.extinguished = true
+			source.part.burning = 0.0
 
 
 func _update_actuators(dt: float) -> void:
@@ -1065,12 +1175,17 @@ func _apply_gear_state() -> void:
 func _update_telemetry(dt: float) -> void:
 	var t := telemetry
 	var xf := root_part.xf
-	var v := root_part.lin_vel
+	var ground_v := root_part.lin_vel
+	# Airspeed, angle of attack and sideslip are measured against the air.
+	var v := ground_v - part_wind[0]
 	var basis := xf.basis
 	var fwd := -basis.z
 	var up := basis.y
 	var right := basis.x
 	var speed := v.length()
+	t.ground_speed = Vector2(ground_v.x, ground_v.z).length()
+	t.wind = part_wind[0]
+	t.in_water = hydro.wet[0] > 0.0
 	t.tas = speed
 	t.ias = speed * sqrt(air_density / RHO0)
 	t.mach = speed / sound_speed
@@ -1081,7 +1196,7 @@ func _update_telemetry(dt: float) -> void:
 	else:
 		t.aoa_deg = 0.0
 		t.sideslip_deg = 0.0
-	t.vertical_speed = v.y
+	t.vertical_speed = ground_v.y
 	t.pitch_deg = rad_to_deg(asin(clampf(fwd.y, -1.0, 1.0)))
 	t.roll_deg = rad_to_deg(atan2(-right.y, up.y))
 	t.heading_deg = wrapf(rad_to_deg(atan2(fwd.x, -fwd.z)), 0.0, 360.0)
@@ -1089,9 +1204,9 @@ func _update_telemetry(dt: float) -> void:
 	t.altitude_agl = maxf(xf.origin.y - ground_y - def.ground_clearance, 0.0)
 
 	if _has_prev_vel and dt > 0.0:
-		var felt := ((v - _prev_root_vel) / dt + Vector3(0.0, GRAVITY, 0.0)) / GRAVITY
+		var felt := ((ground_v - _prev_root_vel) / dt + Vector3(0.0, GRAVITY, 0.0)) / GRAVITY
 		_g_filtered = _g_filtered.lerp(felt, 0.35)
-	_prev_root_vel = v
+	_prev_root_vel = ground_v
 	_has_prev_vel = true
 	t.g_load = _g_filtered.dot(up)
 	t.g_total = _g_filtered.length()

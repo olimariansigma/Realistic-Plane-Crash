@@ -311,14 +311,21 @@ func _refresh_telemetry() -> void:
 	var gear_text: String = "DOWN" if t.gear_ratio > 0.99 \
 			else ("UP" if t.gear_ratio < 0.01 else "MOVING")
 	var title: String = _def.display_name if _def != null else ""
+	# Wind as reported to pilots: the direction it blows from, and its speed.
+	var wind_h := Vector2(t.wind.x, t.wind.z)
+	var wind_text := "CALM"
+	if wind_h.length() > 0.5:
+		var from := posmod(roundi(rad_to_deg(atan2(-t.wind.x, t.wind.z))), 360)
+		wind_text = "%03d/%d %s" % [from, roundi(wind_h.length() * (MS_TO_KMH if metric else MS_TO_KT)),
+				"km/h" if metric else "kt"]
 	_telemetry_label.text = (
 		"%s\nSPD  %d %s\nMACH  %.2f\nALT  %d %s\nV/S  %+.1f %s\nAoA  %.1f deg\nG  %.1f\nHDG  %03d\n"
-		+ "THR  %d%%\nFLAPS  %d%%\nGEAR  %s\nTRIM  %+.2f") % [
+		+ "WIND  %s\nTHR  %d%%\nFLAPS  %d%%\nGEAR  %s\nTRIM  %+.2f") % [
 			title,
 			roundi(spd), "km/h" if metric else "kt", t.mach,
 			roundi(alt), "m" if metric else "ft",
 			vs if metric else float(roundi(vs)), "m/s" if metric else "fpm",
-			t.aoa_deg, t.g_load, posmod(roundi(t.heading_deg), 360),
+			t.aoa_deg, t.g_load, posmod(roundi(t.heading_deg), 360), wind_text,
 			roundi(t.thrust_fraction * 100.0), roundi(t.flap_ratio * 100.0),
 			gear_text, t.trim,
 		]

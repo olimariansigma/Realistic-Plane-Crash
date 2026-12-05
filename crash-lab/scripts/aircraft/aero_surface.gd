@@ -89,13 +89,14 @@ func _build_tables(airfoil: AirfoilDef) -> void:
 
 
 ## `act` is the actuator state (pitch, roll, yaw) in [-1, 1]. `mach` is the
-## flight Mach number and `downwash_rad` the wing's downwash angle at the tail.
+## flight Mach number, `downwash_rad` the wing's downwash angle at the tail
+## and `wind` the air's own velocity at this part (world frame).
 func apply(rho: float, act: Vector3, trim: float, flap_ratio: float, spoiler: float,
-		ground_y: float, adef: AircraftDef, mach: float, downwash_rad: float) -> void:
+		ground_y: float, adef: AircraftDef, mach: float, downwash_rad: float, wind: Vector3) -> void:
 	var p := part
 	var basis := p.xf.basis
 	var pos := p.xf.origin + basis * local_pos
-	var v := p.lin_vel + p.ang_vel.cross(pos - p.xf.origin)
+	var v := p.lin_vel + p.ang_vel.cross(pos - p.xf.origin) - wind
 	var span := basis * local_span
 	var v2 := v - span * v.dot(span)
 	var speed_sq := v2.length_squared()

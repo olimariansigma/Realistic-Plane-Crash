@@ -5,8 +5,8 @@ extends RefCounted
 ## step. The model is deliberately simple and conservative: it is a game's
 ## estimate built on published tolerance figures, not a certification tool.
 ##
-## Four independent ways to die, combined as
-##     survival = (1 - p_decel)(1 - p_head)(1 - p_structure)(1 - p_fire)
+## Five independent ways to die, combined as
+##     survival = (1 - p_decel)(1 - p_head)(1 - p_structure)(1 - p_fire)(1 - p_drown)
 ## plus restraint failure, which is treated as near-certainly fatal.
 
 ## Whole-body deceleration at which half of restrained occupants die, by
@@ -32,6 +32,14 @@ const FIRE_RADIUS := 6.0
 ## A seat within this distance (m) of a fuselage break counts as crushed.
 const BREAK_RADIUS := 1.3
 const BREAK_INTRUSION := 0.6
+## Drowning after a ditching. A section that will sink sooner than the
+## evacuation takes, or a seat already under water, is a drowning exposure;
+## the occupant's chance of getting out falls with injury. 90 s is the
+## certification evacuation time (14 CFR 25.803); the injured take longer.
+const EVAC_TIME := 90.0
+const DROWN_UNHURT := 0.3
+## Water shallower than this (m) at the seat can be stood up in.
+const DROWN_MIN_DEPTH := 1.4
 
 
 static func decel_index(axes: Vector3) -> float:
@@ -72,6 +80,30 @@ static func p_intrusion(intrusion: float) -> float:
 ## how long they stay in the fire.
 static func p_fire(exposure: float, incapacitation: float) -> float:
 	return 1.0 - exp(-exposure * (0.6 + 2.0 * clampf(incapacitation, 0.0, 1.0)))
+
+
+## `exposure` 0..1 (cabin under water, or sinking before everyone is out) and
+## `incapacitation` 0..1.
+static func p_drown(exposure: float, incapacitation: float) -> float:
+	return clampf(exposure, 0.0, 1.0) * lerpf(DROWN_UNHURT, 1.0, clampf(incapacitation, 0.0, 1.0))
+
+
+## Drowning exposure for a seat at `seat_world` in `part` (0 on land).
+static func drown_exposure(aircraft: Aircraft, part: AircraftPart, seat_world: Vector3,
+		incapacitation: float) -> float:
+	var hydro := aircraft.hydro
+	if hydro == null or not hydro.ditched:
+		return 0.0
+	if Lake.depth_at(seat_world.x, seat_world.z) < DROWN_MIN_DEPTH:
+		return 0.0
+	# Head height above the seat pan, against the water outside.
+	var under := smoothstep(-0.4, 0.8, Lake.SURFACE_Y - (seat_world.y + 0.9))
+	var t_sink := hydro.time_to_sink(part.assembly_root)
+	var evac := EVAC_TIME * (1.0 + 2.0 * clampf(incapacitation, 0.0, 1.0))
+	var sinking := 0.0
+	if t_sink < INF:
+		sinking = 1.0 - clampf(t_sink / evac, 0.0, 1.0)
+	return maxf(under, sinking)
 
 
 static func verdict(overall: float) -> String:
@@ -119,6 +151,7 @@ static func build_report(aircraft: Aircraft, director: CrashDirector) -> CrashRe
 	report.joints_total = aircraft.parts.size() - 1
 	report.joints_broken = report.joints_total - aircraft.joints_alive
 	report.fires = aircraft.fires.size()
+	report.ditched = aircraft.hydro != null and aircraft.hydro.ditched
 	for part: AircraftPart in aircraft.parts:
 		report.skin_total += part.pieces.size()
 		report.skin_lost += part.pieces.size() - part.pieces_left
@@ -186,18 +219,26 @@ static func build_report(aircraft: Aircraft, director: CrashDirector) -> CrashRe
 		for source: FireSource in aircraft.fires:
 			if not is_instance_valid(source.part):
 				continue
+			# Put out by the lake: it burned only for moments.
+			var weight := 0.15 if source.extinguished else 1.0
 			var d := seat_world.distance_to(source.world_position()) / FIRE_RADIUS
-			exposure += source.intensity / (1.0 + d * d)
+			exposure += source.intensity * weight / (1.0 + d * d)
 		r.fire = clampf(exposure, 0.0, 1.0)
-		r.p_fire = p_fire(exposure, maxf(index - 0.4, intrusion) * 1.5)
+		var incapacitation := maxf(index - 0.4, intrusion) * 1.5
+		r.p_fire = p_fire(exposure, incapacitation)
+		r.water = drown_exposure(aircraft, part, seat_world, incapacitation)
+		r.p_drown = p_drown(r.water, incapacitation)
 
 		r.survival = (1.0 - r.p_decel) * (1.0 - r.p_head) * (1.0 - r.p_intrusion) * (1.0 - r.p_fire) \
-				* (1.0 - restraint)
+				* (1.0 - r.p_drown) * (1.0 - restraint)
 		var worst := maxf(maxf(r.p_decel, r.p_head), maxf(r.p_intrusion, maxf(r.p_fire, restraint)))
+		worst = maxf(worst, r.p_drown)
 		if worst < 0.05:
 			r.cause = ""
 		elif worst == restraint:
 			r.cause = "Ejected"
+		elif worst == r.p_drown:
+			r.cause = "Drowning"
 		elif worst == r.p_intrusion:
 			r.cause = "Structure"
 		elif worst == r.p_fire:

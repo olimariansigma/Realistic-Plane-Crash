@@ -35,8 +35,20 @@ func setup(engine: EngineDef, owner: AircraftPart) -> void:
 	local_dir = engine.direction.normalized()
 
 
-## `sound_speed` is the local speed of sound (m/s).
-func apply(throttle: float, rho: float, dt: float, sound_speed: float) -> void:
+## Birds through the fan: bent and shed fan blades. `severity` 0..1. The
+## engine keeps what health it has left (it surges and loses thrust, as a
+## fire-damaged one does), a heavy ingestion stops it outright, and now and
+## then the core catches fire. Returns true if the engine stopped.
+func ingest_birds(severity: float, rng: RandomNumberGenerator) -> bool:
+	health = minf(health, clampf(1.0 - severity * rng.randf_range(0.6, 1.0), 0.05, 1.0))
+	if severity > 0.35 and rng.randf() < severity * 0.8:
+		running = false
+		return true
+	return false
+
+
+## `sound_speed` is the local speed of sound (m/s), `wind` the air's velocity.
+func apply(throttle: float, rho: float, dt: float, sound_speed: float, wind: Vector3) -> void:
 	if part.burning > 0.0 and running:
 		health -= dt * part.burning / FIRE_LIFE
 		if health <= 0.0:
@@ -44,7 +56,7 @@ func apply(throttle: float, rho: float, dt: float, sound_speed: float) -> void:
 			running = false
 			burned_out = true
 	if not running and part.joint != null:
-		_windmill_drag(rho)
+		_windmill_drag(rho, wind)
 	var target := 0.0
 	if running:
 		target = def.idle_fraction + (1.0 - def.idle_fraction) * throttle
@@ -57,7 +69,7 @@ func apply(throttle: float, rho: float, dt: float, sound_speed: float) -> void:
 	var basis := part.xf.basis
 	var dir := basis * local_dir
 	var pos := part.xf.origin + basis * local_pos
-	var mach := maxf(part.velocity_at(pos).dot(dir), 0.0) / sound_speed
+	var mach := maxf((part.velocity_at(pos) - wind).dot(dir), 0.0) / sound_speed
 	var rated := def.max_thrust * spool
 	# Afterburner: the last tenth of throttle travel, once the core is spooled up.
 	afterburner = 0.0
@@ -74,10 +86,10 @@ func apply(throttle: float, rho: float, dt: float, sound_speed: float) -> void:
 
 ## A failed engine still in the airflow windmills: a large drag on its side,
 ## which is what makes an engine failure yaw the aircraft so hard.
-func _windmill_drag(rho: float) -> void:
+func _windmill_drag(rho: float, wind: Vector3) -> void:
 	var basis := part.xf.basis
 	var pos := part.xf.origin + basis * local_pos
-	var v := part.velocity_at(pos)
+	var v := part.velocity_at(pos) - wind
 	var speed := v.length()
 	if speed < 5.0:
 		return
