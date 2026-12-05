@@ -46,9 +46,13 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
 9. **Water, weather, birds** - done: the lake is real water (buoyancy,
    hydrodynamic drag, slamming, flooding, drowning risk) with a Ditching start,
    wind/shear/turbulence presets in the hangar, bird-strike failures.
-   Gates 1-2 green; gate 3 not run (no Android SDK on that build machine).
+   Gates 1-2 green; gate 3 (APK export) pending the Android SDK install.
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
+
+**The user wants the APK after every finished task:** run
+`tools/export_apk.sh debug` (after `tools/setup_toolchain.sh` on a fresh
+machine) and send `build/crash-lab-debug.apk` to them with the summary.
 
 ## Layout
 
