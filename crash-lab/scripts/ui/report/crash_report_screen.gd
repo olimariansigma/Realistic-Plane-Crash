@@ -4,8 +4,12 @@ extends Control
 ## when to switch views: REPLAY only emits replay_requested.
 
 signal replay_requested
-signal replay_speed_changed(speed: float)   ## one of 0.1, 0.25, 0.5, 1.0
+signal replay_speed_changed(speed: float)   ## one of SPEEDS
 signal replay_seek(fraction: float)         ## 0..1, emitted while the scrub bar is dragged
+## START / PAUSE pressed.
+signal replay_play_toggled
+## CAM pressed in the replay: next camera view.
+signal replay_camera_cycled
 signal replay_closed
 signal restart_requested
 signal hangar_requested
@@ -18,8 +22,8 @@ const COLOR_BAD := Color(0.9, 0.26, 0.22)
 const MS_TO_KT: float = 1.94384
 const MS_TO_FPM: float = 196.85
 const MARGIN: int = 24
-const SPEEDS: Array[float] = [0.1, 0.25, 0.5, 1.0]
-const SPEED_TEXT: Array[String] = ["0.1x", "0.25x", "0.5x", "1x"]
+const SPEEDS: Array[float] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0]
+const SPEED_TEXT: Array[String] = ["0.1x", "0.25x", "0.5x", "1x", "2x", "4x"]
 const IMPACT_ROWS: Array[String] = [
 	"Speed", "Vertical speed", "Flight path", "Pitch", "Roll", "Peak G",
 	"Time to rest", "Joints broken", "Skin panels lost", "Fires", "Expected survivors",
@@ -59,6 +63,9 @@ var _replay_button: Button
 var _restart_button: Button
 var _hangar_button: Button
 var _scrub: HSlider
+var _play_button: Button
+var _camera_button: Button
+var _replay_panel: PanelContainer
 var _speed_buttons: Array[Button] = []
 var _report_button: Button
 
@@ -109,6 +116,20 @@ func set_replay_progress(fraction: float) -> void:
 	_suppress_seek = true
 	_scrub.set_value_no_signal(clampf(fraction, 0.0, 1.0))
 	_suppress_seek = false
+
+
+## START while paused, PAUSE while playing.
+func set_replay_paused(paused: bool) -> void:
+	_play_button.text = "START" if paused else "PAUSE"
+
+
+func set_replay_camera_name(camera_name: String) -> void:
+	_camera_button.text = camera_name
+
+
+## The replay bar's panel: camera drags must not start on it.
+func replay_panel() -> Control:
+	return _replay_panel
 
 
 func show_replay_controls(active: bool) -> void:
@@ -435,9 +456,13 @@ func _build_replay_bar() -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiStyle.panel_box())
 	margin.add_child(panel)
+	_replay_panel = panel
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 10)
 	panel.add_child(row)
+	_play_button = _bar_button("PAUSE", 120.0)
+	_play_button.pressed.connect(func() -> void: replay_play_toggled.emit())
+	_add(row, _play_button, "PlayButton")
 	_scrub = HSlider.new()
 	_scrub.min_value = 0.0
 	_scrub.max_value = 1.0
@@ -451,25 +476,30 @@ func _build_replay_bar() -> void:
 	_add(row, _scrub, "ScrubBar")
 	var group := ButtonGroup.new()
 	for i: int in SPEEDS.size():
-		var b := Button.new()
-		b.text = SPEED_TEXT[i]
+		var b := _bar_button(SPEED_TEXT[i], 72.0)
 		b.toggle_mode = true
 		b.button_group = group
-		b.custom_minimum_size = Vector2(84.0, 56.0)
-		b.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE)
-		UiStyle.style_button(b)
 		var speed: float = SPEEDS[i]
 		b.pressed.connect(func() -> void: replay_speed_changed.emit(speed))
 		_add(row, b, "Speed%d" % i)
 		_speed_buttons.append(b)
 	_speed_buttons[1].set_pressed_no_signal(true)
-	_report_button = Button.new()
-	_report_button.text = "REPORT"
-	_report_button.custom_minimum_size = Vector2(130.0, 56.0)
-	_report_button.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE)
-	UiStyle.style_button(_report_button)
+	_camera_button = _bar_button("ORBIT", 120.0)
+	_camera_button.pressed.connect(func() -> void: replay_camera_cycled.emit())
+	_add(row, _camera_button, "ReplayCameraButton")
+	_report_button = _bar_button("REPORT", 120.0)
 	_report_button.pressed.connect(func() -> void: replay_closed.emit())
 	_add(row, _report_button, "ReportButton")
+
+
+func _bar_button(text: String, width: float) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(width, 56.0)
+	b.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE)
+	b.focus_mode = Control.FOCUS_NONE
+	UiStyle.style_button(b)
+	return b
 
 
 func _label(text: String, font_size: int, color: Color) -> Label:

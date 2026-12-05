@@ -20,6 +20,9 @@ signal failures_requested
 
 ## Controls (such as the failures menu) whose area does not turn the camera.
 var touch_blockers: Array[Control] = []
+## The crash replay is on: free screen area moves the camera although the
+## flight controls are hidden.
+var replay_camera: bool = false
 
 const EXPO: float = 1.6
 ## Seconds per unit of _settings.stick_smoothing.
@@ -144,6 +147,11 @@ func show_message(text: String, seconds: float = 2.5) -> void:
 	_toast_label.text = text
 	_toast_label.show()
 	_toast_left = seconds
+
+
+func clear_message() -> void:
+	_toast_label.hide()
+	_toast_left = 0.0
 
 
 ## Hides every flight widget and the telemetry (crash report view).
@@ -334,8 +342,9 @@ func _refresh_telemetry() -> void:
 # --- Camera touches (anything no widget claimed) -----------------------------
 
 func _input(event: InputEvent) -> void:
-	# Not over the pause menu or the crash report (its replay scrub bar).
-	if get_tree().paused or _overlay.visible or not _flight_layer.visible:
+	# Not over the pause menu or the crash report; in the replay, anywhere but
+	# its control bar (a touch blocker).
+	if get_tree().paused or _overlay.visible or not (_flight_layer.visible or replay_camera):
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch

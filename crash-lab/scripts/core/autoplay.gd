@@ -133,9 +133,33 @@ func _run() -> void:
 		_fail("the replay does not cover the crash (%.1f s, starts %.0f m from the wreck)"
 				% [seconds, replay_from.distance_to(wreck_at)])
 		return
-	flight.recorder.seek(0.45)
+	# Dragging the timeline holds the replay where it is let go, until START.
+	var scrub := flight.report_screen.find_child("ScrubBar", true, false) as HSlider
+	scrub.value = 0.45
 	await _wait(0.6)
+	if not flight.recorder.paused or absf(flight.recorder.progress() - 0.45) > 0.01:
+		_fail("dragging the replay timeline did not hold it there (at %.3f, paused %s)"
+				% [flight.recorder.progress(), flight.recorder.paused])
+		return
 	_shot("7_replay_mid")
+	# A finger on free screen area turns the camera during the replay.
+	var yaw_before := flight.camera_rig._yaw
+	var at := get_viewport().get_visible_rect().size * Vector2(0.5, 0.3)
+	_touch(6, at, true)
+	await _frames(2)
+	for k: int in 6:
+		_drag(6, at + Vector2(25.0 * (k + 1), 0.0), Vector2(25.0, 0.0))
+		await _frames(1)
+	_touch(6, at + Vector2(150.0, 0.0), false)
+	await _frames(2)
+	if absf(flight.camera_rig._yaw - yaw_before) < 0.1:
+		_fail("dragging on the screen did not move the replay camera")
+		return
+	await _tap(flight.report_screen.find_child("PlayButton", true, false) as Control)
+	await _wait(0.8)
+	if flight.recorder.paused or flight.recorder.progress() < 0.452:
+		_fail("START did not resume the replay (at %.3f)" % flight.recorder.progress())
+		return
 	await _tap(flight.report_screen.find_child("ReportButton", true, false) as Control)
 	await _wait(0.4)
 	# The wreck may still have been creeping when its position was noted.
@@ -154,7 +178,12 @@ func _run() -> void:
 		return
 	# The replay switches physics off; the next flight must be live again.
 	(second.hud.get_node(^"%ThrottleSlider") as TouchSlider).value = 1.0
-	await _wait(3.0)
+	# Three seconds of simulation, not of wall time: rendered under lavapipe
+	# the game runs a few frames a second and got well under one.
+	var t0 := second.aircraft.sim_time
+	if not await _until(func() -> bool: return second.aircraft.sim_time > t0 + 3.0, 30.0,
+			"after a replay and RESTART the simulation does not advance"):
+		return
 	if second.aircraft.telemetry.ias < 2.0:
 		_fail("after a replay and RESTART the new aircraft is frozen (ias %.1f m/s)" % second.aircraft.telemetry.ias)
 		return
@@ -237,10 +266,11 @@ func _touch(index: int, canvas_pos: Vector2, pressed: bool) -> void:
 	Input.parse_input_event(event)
 
 
-func _drag(index: int, canvas_pos: Vector2) -> void:
+func _drag(index: int, canvas_pos: Vector2, relative: Vector2 = Vector2.ZERO) -> void:
 	var event := InputEventScreenDrag.new()
 	event.index = index
 	event.position = _to_window(canvas_pos)
+	event.relative = relative
 	Input.parse_input_event(event)
 
 

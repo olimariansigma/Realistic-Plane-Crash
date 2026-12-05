@@ -117,7 +117,11 @@ func _ready() -> void:
 	layer.add_child(report_screen)
 	report_screen.replay_requested.connect(_on_replay_requested)
 	report_screen.replay_speed_changed.connect(_on_replay_speed)
-	report_screen.replay_seek.connect(recorder.seek)
+	report_screen.replay_seek.connect(recorder.scrub)
+	report_screen.replay_play_toggled.connect(func() -> void: recorder.set_paused(not recorder.paused))
+	report_screen.replay_camera_cycled.connect(_on_replay_camera_cycle)
+	recorder.paused_changed.connect(report_screen.set_replay_paused)
+	hud.touch_blockers.append(report_screen.replay_panel())
 	report_screen.replay_closed.connect(_on_replay_closed)
 	report_screen.restart_requested.connect(_on_restart)
 	report_screen.hangar_requested.connect(_on_hangar)
@@ -248,15 +252,27 @@ func _on_replay_requested() -> void:
 	get_tree().paused = false
 	report_screen.show_replay_controls(true)
 	camera_rig.set_mode(CameraRig.Mode.ORBIT)
+	report_screen.set_replay_camera_name(camera_rig.mode_name())
+	# Drag to orbit and pinch to zoom work over the replay too.
+	hud.replay_camera = true
+	hud.clear_message()
 	recorder.play()
+	report_screen.set_replay_paused(recorder.paused)
 
 
 func _on_replay_speed(speed: float) -> void:
 	recorder.speed = speed
 
 
+func _on_replay_camera_cycle() -> void:
+	camera_rig.cycle_mode()
+	report_screen.set_replay_camera_name(camera_rig.mode_name())
+	hud.set_camera_mode_name(camera_rig.mode_name())
+
+
 func _on_replay_closed() -> void:
 	recorder.stop()
+	hud.replay_camera = false
 	aircraft.refresh_surfaces()
 	report_screen.show_replay_controls(false)
 	if _report_paused and report_screen.visible:

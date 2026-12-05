@@ -390,7 +390,11 @@ built is marked *(planned)*.
     events for skin tearing, dents and fires. The replay starts 3 s before
     the *last* major impact and runs to the wreck at rest, so an early scrape
     cannot use the recording up. Replay turns the physics server off and
-    writes interpolated transforms, at 0.1x to 1x with scrubbing.
+    writes interpolated transforms. Controls: START / PAUSE, a timeline that
+    holds the replay where it is dragged until START (`CrashRecorder.scrub`),
+    0.1x to 4x, and a CAM button; drag on free screen orbits the camera and
+    a pinch zooms (`FlightHud.replay_camera`, the bar is a touch blocker).
+    It stops on the last frame; START there plays it from the top.
   - `CrashReportScreen` shows impact figures, a tappable seat map coloured
     by survival, per-seat detail with FRED limb readings, and the replay bar.
 

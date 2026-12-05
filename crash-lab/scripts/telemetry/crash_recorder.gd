@@ -15,8 +15,15 @@ extends Node
 ##
 ## Playback freezes the simulation (the physics server is switched off) and
 ## writes interpolated transforms straight onto the bodies.
+##
+## The player drives it like a video: START / PAUSE, a timeline that pauses
+## on the frame it is dragged to (the replay only moves again on START), and
+## speeds from 0.1x to 4x. It stops on the last frame; START from there plays
+## it again from the beginning.
 
 signal playback_progress(fraction: float)
+## Emitted whenever playback pauses or resumes (also when it reaches the end).
+signal paused_changed(paused: bool)
 
 ## Long enough for a high-speed crash and the slide that follows it.
 const WINDOW_SECONDS := 45.0
@@ -32,6 +39,8 @@ var recording: bool = false
 var playing: bool = false
 ## Playback speed relative to real time.
 var speed: float = 0.25
+## Playback is frozen on the current frame (the replay stays open).
+var paused: bool = false
 ## Physics ticks recorded so far.
 var frames: int = 0
 
@@ -62,7 +71,6 @@ var _stop_frame: int = -1
 
 var _first_frame: int = 0
 var _time: float = 0.0
-var _hold: float = 0.0
 
 
 func setup(aircraft: Aircraft, director: CrashDirector) -> void:
@@ -271,6 +279,7 @@ func play() -> void:
 			# Transforms are written per rendered frame, not per physics tick.
 			body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	seek(0.0)
+	set_paused(false)
 	set_process(true)
 
 
@@ -284,7 +293,6 @@ func stop() -> void:
 
 func seek(fraction: float) -> void:
 	_time = clampf(fraction, 0.0, 1.0) * duration()
-	_hold = 0.0
 	_rewind()
 	_apply(float(_first_frame) + _time * _tick_rate)
 
@@ -319,17 +327,38 @@ func _rewind() -> void:
 				(data as Node3D).visible = before
 
 
-func _process(delta: float) -> void:
-	var total := duration()
-	if _time >= total:
-		# Hold the last frame for a moment, then loop.
-		_hold += delta
-		if _hold > 1.5:
-			seek(0.0)
+## Jumps to `fraction` of the replay from the timeline and holds there:
+## dragging the bar pauses playback until START.
+func scrub(fraction: float) -> void:
+	set_paused(true)
+	seek(fraction)
+
+
+## START / PAUSE. Starting from the last frame plays it again from the top.
+func set_paused(value: bool) -> void:
+	if not value and _time >= duration() - 0.001:
+		seek(0.0)
+		playback_progress.emit(0.0)
+	if paused == value:
 		return
+	paused = value
+	paused_changed.emit(paused)
+
+
+## Playback position, 0..1.
+func progress() -> float:
+	return _time / maxf(duration(), 0.001)
+
+
+func _process(delta: float) -> void:
+	if paused:
+		return
+	var total := duration()
 	_time = minf(_time + delta * speed, total)
 	_apply(float(_first_frame) + _time * _tick_rate)
 	playback_progress.emit(_time / maxf(total, 0.001))
+	if _time >= total:
+		set_paused(true)
 
 
 func _apply(frame: float) -> void:
