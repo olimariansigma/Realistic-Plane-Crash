@@ -1,0 +1,1254 @@
+[gd_resource type="Resource" script_class="AircraftDef" load_steps=54 format=4]
+
+[ext_resource type="Script" path="res://scripts/aircraft/defs/engine_def.gd" id="1_tfo8d"]
+[ext_resource type="Script" path="res://scripts/aircraft/defs/gear_def.gd" id="2_d8r50"]
+[ext_resource type="Script" path="res://scripts/aircraft/defs/part_def.gd" id="3_jb42w"]
+[ext_resource type="Script" path="res://scripts/aircraft/defs/aircraft_def.gd" id="4_3d0as"]
+[ext_resource type="Script" path="res://scripts/aircraft/defs/seat_block_def.gd" id="5_fp8x8"]
+[ext_resource type="Script" path="res://scripts/aircraft/defs/surface_def.gd" id="6_gdxpr"]
+[ext_resource type="Resource" path="res://data/airfoils/transport.tres" id="7_w3wq3"]
+[ext_resource type="Resource" path="res://data/airfoils/tail.tres" id="8_ohpsk"]
+
+[sub_resource type="Resource" id="Resource_67s14"]
+script = ExtResource("1_tfo8d")
+name = &"engine_l"
+part = &"engine_l"
+position = Vector3(-6.086, -1.71, -2.73092)
+direction = Vector3(0, 0, -1)
+max_thrust = 147000.0
+idle_fraction = 0.05
+spool_time = 3.2
+mach_lapse = 0.62
+afterburner_thrust = 0.0
+
+[sub_resource type="Resource" id="Resource_o6n5c"]
+script = ExtResource("1_tfo8d")
+name = &"engine_r"
+part = &"engine_r"
+position = Vector3(6.086, -1.71, -2.73092)
+direction = Vector3(0, 0, -1)
+max_thrust = 147000.0
+idle_fraction = 0.05
+spool_time = 3.2
+mach_lapse = 0.62
+afterburner_thrust = 0.0
+
+[sub_resource type="Resource" id="Resource_nmmjy"]
+script = ExtResource("2_d8r50")
+name = &"gear_main_l"
+part = &"gear_main_l"
+pivot = Vector3(-3.634, -0.893326, 1.42276)
+free_length = 2.83918
+travel = 0.45
+spring_k = 1.42489e+06
+damper_c = 203729.0
+wheel_radius = 0.58
+steer_max_deg = 0.0
+rolling_mu = 0.018
+brake_mu = 0.55
+lateral_mu = 0.75
+drag_area = 1.508
+
+[sub_resource type="Resource" id="Resource_d6gpr"]
+script = ExtResource("2_d8r50")
+name = &"gear_main_r"
+part = &"gear_main_r"
+pivot = Vector3(3.634, -0.893326, 1.42276)
+free_length = 2.83918
+travel = 0.45
+spring_k = 1.42489e+06
+damper_c = 203729.0
+wheel_radius = 0.58
+steer_max_deg = 0.0
+rolling_mu = 0.018
+brake_mu = 0.55
+lateral_mu = 0.75
+drag_area = 1.508
+
+[sub_resource type="Resource" id="Resource_vpgte"]
+script = ExtResource("2_d8r50")
+name = &"gear_nose"
+part = &"gear_nose"
+pivot = Vector3(-6.26002e-08, -1.06618, -16.8384)
+free_length = 2.66633
+travel = 0.45
+spring_k = 240793.0
+damper_c = 42078.9
+wheel_radius = 0.38
+steer_max_deg = 65.0
+rolling_mu = 0.018
+brake_mu = 0.0
+lateral_mu = 0.75
+drag_area = 0.494
+
+[sub_resource type="Resource" id="Resource_kewsp"]
+script = ExtResource("3_jb42w")
+name = &"fus_mid"
+parent = &""
+kind = 0
+mass = 13180.9
+com = Vector3(-6.26002e-08, 0.311424, -3.15153)
+inertia = Vector3(95599.8, 95599.8, 37017.9)
+anchor = Vector3(-6.26002e-08, 0.548424, -1.70495)
+break_force = 1e+06
+break_torque = 1e+06
+p0 = Vector3(-6.26002e-08, 0.548424, -7.49125)
+p1 = Vector3(-6.26002e-08, 0.548424, 1.1882)
+r0 = 1.975
+r1 = 1.975
+shape_a = 0.0
+shape_b = 0.0
+skin = 0
+nose_power = 0.58
+nose_droop = 0.22
+tail_ratio = 0.22
+tail_upsweep = 0.72
+squash = Vector2(1, 1.0481)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = [{
+&"depth": 1.656,
+&"half_width": 2.03425,
+&"type": "fairing",
+&"y": -0.6624,
+&"z0": 2.47251,
+&"z1": 11.6329
+}]
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(23.9987, 23.9987, 0.355429)
+fuel_kg = 0.0
+crush_depth = 0.75
+
+[sub_resource type="Resource" id="Resource_byvwj"]
+script = ExtResource("3_jb42w")
+name = &"fus_mid_aft"
+parent = &"fus_mid"
+kind = 0
+mass = 4393.64
+com = Vector3(-6.26002e-08, 0.311424, 2.63477)
+inertia = Vector3(7349.16, 7349.16, 12339.3)
+anchor = Vector3(-6.26002e-08, 0.548424, 1.1882)
+break_force = 2.38655e+06
+break_torque = 1.63764e+07
+p0 = Vector3(-6.26002e-08, 0.548424, 1.1882)
+p1 = Vector3(-6.26002e-08, 0.548424, 4.08135)
+r0 = 1.975
+r1 = 1.975
+shape_a = 0.0
+shape_b = 0.0
+skin = 0
+nose_power = 0.58
+nose_droop = 0.22
+tail_ratio = 0.22
+tail_upsweep = 0.72
+squash = Vector2(1, 1.0481)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(7.99956, 7.99956, 0.118476)
+fuel_kg = 0.0
+crush_depth = 0.75
+
+[sub_resource type="Resource" id="Resource_l88xr"]
+script = ExtResource("3_jb42w")
+name = &"fus_fwd"
+parent = &"fus_mid"
+kind = 0
+mass = 6543.09
+com = Vector3(-6.26002e-08, 0.311424, -10.7227)
+inertia = Vector3(29154.7, 29154.7, 18375.9)
+anchor = Vector3(-6.26002e-08, 0.548424, -7.49125)
+break_force = 1.8358e+06
+break_torque = 1.25972e+07
+p0 = Vector3(-6.26002e-08, 0.548424, -13.9541)
+p1 = Vector3(-6.26002e-08, 0.548424, -7.49125)
+r0 = 1.975
+r1 = 1.975
+shape_a = 0.0
+shape_b = 0.0
+skin = 0
+nose_power = 0.58
+nose_droop = 0.22
+tail_ratio = 0.22
+tail_upsweep = 0.72
+squash = Vector2(1, 1.0481)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(17.8696, 17.8696, 0.264656)
+fuel_kg = 0.0
+crush_depth = 0.75
+
+[sub_resource type="Resource" id="Resource_frcyi"]
+script = ExtResource("3_jb42w")
+name = &"fus_nose"
+parent = &"fus_fwd"
+kind = 0
+mass = 5569.82
+com = Vector3(-6.26002e-08, 0.311424, -16.6617)
+inertia = Vector3(30405.9, 30405.9, 15642.6)
+anchor = Vector3(-6.26002e-08, 0.548424, -13.9541)
+break_force = 1.37685e+06
+break_torque = 8.17117e+06
+p0 = Vector3(-6.26002e-08, 0.548424, -21.2894)
+p1 = Vector3(-6.26002e-08, 0.548424, -13.9541)
+r0 = 1.975
+r1 = 1.975
+shape_a = 6.0
+shape_b = 0.0
+skin = 0
+nose_power = 0.58
+nose_droop = 0.22
+tail_ratio = 0.22
+tail_upsweep = 0.72
+squash = Vector2(1, 1.0481)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array(0, -0.5, -0.93, 0.1, 0.25, -0.2, -1.26, 0.45, 0.5, 0, -1.42, 0.69, 1, 0.27, -1.62, 0.99, 1.5, 0.61, -1.78, 1.21, 2, 1.11, -1.89, 1.39, 3, 1.58, -2.03, 1.68, 4, 1.87, -2.07, 1.86, 5, 2.03, -2.07, 1.95, 6, 2.07, -2.07, 1.975, 7.3353, 2.07, -2.07, 1.975)
+flat_bottom = 0.0
+drag_area = Vector3(16.2257, 16.2257, 0.360462)
+fuel_kg = 0.0
+crush_depth = 0.75
+
+[sub_resource type="Resource" id="Resource_o0wrx"]
+script = ExtResource("3_jb42w")
+name = &"fus_aft"
+parent = &"fus_mid_aft"
+kind = 0
+mass = 8873.18
+com = Vector3(-6.26002e-08, 0.311424, 8.4635)
+inertia = Vector3(65450.7, 65450.7, 24919.9)
+anchor = Vector3(-6.26002e-08, 0.548424, 4.08135)
+break_force = 1.8358e+06
+break_torque = 1.25972e+07
+p0 = Vector3(-6.26002e-08, 0.548424, 4.08135)
+p1 = Vector3(-6.26002e-08, 0.548424, 12.8456)
+r0 = 1.975
+r1 = 1.975
+shape_a = 0.0
+shape_b = 0.0
+skin = 0
+nose_power = 0.58
+nose_droop = 0.22
+tail_ratio = 0.22
+tail_upsweep = 0.72
+squash = Vector2(1, 1.0481)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array(0, 2.07, -2.07, 1.975, 8.5693, 2.07, -2.07, 1.975, 8.7643, 2.07, -2.0271, 1.96623)
+flat_bottom = 0.0
+drag_area = Vector3(24.2333, 24.2333, 0.358904)
+fuel_kg = 0.0
+crush_depth = 0.75
+
+[sub_resource type="Resource" id="Resource_lq3sd"]
+script = ExtResource("3_jb42w")
+name = &"fus_tail"
+parent = &"fus_aft"
+kind = 0
+mass = 5251.95
+com = Vector3(-6.26002e-08, 0.311424, 16.0581)
+inertia = Vector3(52231.7, 52231.7, 14749.8)
+anchor = Vector3(-6.26002e-08, 0.548424, 12.8456)
+break_force = 1.37685e+06
+break_torque = 8.17117e+06
+p0 = Vector3(-6.26002e-08, 0.548424, 12.8456)
+p1 = Vector3(-6.26002e-08, 0.548424, 23.2206)
+r0 = 1.975
+r1 = 1.975
+shape_a = 0.0
+shape_b = 9.875
+skin = 0
+nose_power = 0.58
+nose_droop = 0.22
+tail_ratio = 0.22
+tail_upsweep = 0.72
+squash = Vector2(1, 1.0481)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = [{
+&"half_width": 0.332518,
+&"height": 0.757063,
+&"type": "dorsal",
+&"y": 1.4025,
+&"z0": 2.26706,
+&"z1": 5.19627
+}]
+nose_table = PackedVector4Array(0, 2.07, -2.0271, 1.96623, 0.805, 2.07, -1.85, 1.93, 2.805, 2.07, -1.45, 1.7, 4.805, 2.07, -1, 1.38, 6.805, 2, -0.55, 1, 8.805, 1.85, -0.05, 0.72, 9.805, 1.6, 0.3, 0.4, 10.375, 1.2, 0.8, 0.12)
+flat_bottom = 0.0
+drag_area = Vector3(22.9495, 22.9495, 0.509836)
+fuel_kg = 0.0
+crush_depth = 0.75
+
+[sub_resource type="Resource" id="Resource_q60kj"]
+script = ExtResource("3_jb42w")
+name = &"wing_l_in"
+parent = &"fus_mid"
+kind = 1
+mass = 6084.0
+com = Vector3(-4.36371, -0.176898, -0.61273)
+inertia = Vector3(10393.9, 27989, 17914.9)
+anchor = Vector3(-1.817, -0.422119, -1.71084)
+break_force = 3.2509e+06
+break_torque = 1.0269e+07
+p0 = Vector3(-1.817, -0.422119, -2.4742)
+p1 = Vector3(-7.16, 0.0923538, 0.0172799)
+r0 = 5.08908
+r1 = 3.8381
+shape_a = 0.125
+shape_b = 0.0
+skin = 0
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = [{
+&"at": [0.62],
+&"type": "canoes"
+}]
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 3650.4
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_280or"]
+script = ExtResource("3_jb42w")
+name = &"wing_l_mid"
+parent = &"wing_l_in"
+kind = 1
+mass = 2839.2
+com = Vector3(-9.59275, 0.326601, 1.64196)
+inertia = Vector3(2567.12, 10348.6, 7860.46)
+anchor = Vector3(-7.16, 0.0923538, 0.592994)
+break_force = 2.60072e+06
+break_torque = 5.3399e+06
+p0 = Vector3(-7.16, 0.0923538, 0.0172799)
+p1 = Vector3(-12.351, 0.59219, 2.43788)
+r0 = 3.8381
+r1 = 2.6227
+shape_a = 0.125
+shape_b = 0.0
+skin = 0
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = [{
+&"at": [0.3, 0.78],
+&"type": "canoes"
+}]
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 1622.4
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_jgvlw"]
+script = ExtResource("3_jb42w")
+name = &"wing_l_out"
+parent = &"wing_l_mid"
+kind = 1
+mass = 1216.8
+com = Vector3(-14.821, 0.830026, 3.89633)
+inertia = Vector3(430.423, 4253.91, 3836.73)
+anchor = Vector3(-12.351, 0.59219, 2.83129)
+break_force = 956148.0
+break_torque = 1.30074e+06
+p0 = Vector3(-12.351, 0.59219, 2.43788)
+p1 = Vector3(-17.9, 1.1265, 5.02542)
+r0 = 2.6227
+r1 = 1.32348
+shape_a = 0.125
+shape_b = 0.0
+skin = 0
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 2.4
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 507.0
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_lh40q"]
+script = ExtResource("3_jb42w")
+name = &"engine_l"
+parent = &"wing_l_in"
+kind = 4
+mass = 3900.0
+com = Vector3(-6.086, -1.71, -3.12292)
+inertia = Vector3(9266.36, 9266.36, 2926.22)
+anchor = Vector3(-6.086, -0.261061, -0.983535)
+break_force = 573689.0
+break_torque = 927655.0
+p0 = Vector3(-6.086, -1.71, -5.18092)
+p1 = Vector3(-6.086, -1.71, -0.280924)
+r0 = 1.225
+r1 = 0.882
+shape_a = 0.0
+shape_b = 0.0
+skin = 1
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(8.4035, 8.4035, 0.282861)
+fuel_kg = 175.5
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_pohfd"]
+script = ExtResource("3_jb42w")
+name = &"gear_main_l"
+parent = &"wing_l_in"
+kind = 5
+mass = 1560.0
+com = Vector3(-3.634, -2.47475, 1.42276)
+inertia = Vector3(1047.92, 524.784, 1047.92)
+anchor = Vector3(-3.634, -0.893326, 1.42276)
+break_force = 1.60633e+06
+break_torque = 2.87451e+06
+p0 = Vector3(-3.634, -0.893326, 1.42276)
+p1 = Vector3(-3.634, -3.1525, 1.42276)
+r0 = 0.58
+r1 = 0.1276
+shape_a = 2.0
+shape_b = 0.0
+skin = 2
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 0.0
+crush_depth = 0.1
+
+[sub_resource type="Resource" id="Resource_x7a3y"]
+script = ExtResource("3_jb42w")
+name = &"wing_r_in"
+parent = &"fus_mid"
+kind = 1
+mass = 6084.0
+com = Vector3(4.36371, -0.176898, -0.61273)
+inertia = Vector3(10393.9, 27989, 17914.9)
+anchor = Vector3(1.817, -0.422119, -1.71084)
+break_force = 3.2509e+06
+break_torque = 1.0269e+07
+p0 = Vector3(1.817, -0.422119, -2.4742)
+p1 = Vector3(7.16, 0.0923538, 0.0172799)
+r0 = 5.08908
+r1 = 3.8381
+shape_a = 0.125
+shape_b = 0.0
+skin = 0
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = [{
+&"at": [0.62],
+&"type": "canoes"
+}]
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 3650.4
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_khu1k"]
+script = ExtResource("3_jb42w")
+name = &"wing_r_mid"
+parent = &"wing_r_in"
+kind = 1
+mass = 2839.2
+com = Vector3(9.59275, 0.326601, 1.64196)
+inertia = Vector3(2567.12, 10348.6, 7860.46)
+anchor = Vector3(7.16, 0.0923538, 0.592994)
+break_force = 2.60072e+06
+break_torque = 5.3399e+06
+p0 = Vector3(7.16, 0.0923538, 0.0172799)
+p1 = Vector3(12.351, 0.59219, 2.43788)
+r0 = 3.8381
+r1 = 2.6227
+shape_a = 0.125
+shape_b = 0.0
+skin = 0
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = [{
+&"at": [0.3, 0.78],
+&"type": "canoes"
+}]
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 1622.4
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_u8400"]
+script = ExtResource("3_jb42w")
+name = &"wing_r_out"
+parent = &"wing_r_mid"
+kind = 1
+mass = 1216.8
+com = Vector3(14.821, 0.830026, 3.89633)
+inertia = Vector3(430.423, 4253.91, 3836.73)
+anchor = Vector3(12.351, 0.59219, 2.83129)
+break_force = 956148.0
+break_torque = 1.30074e+06
+p0 = Vector3(12.351, 0.59219, 2.43788)
+p1 = Vector3(17.9, 1.1265, 5.02542)
+r0 = 2.6227
+r1 = 1.32348
+shape_a = 0.125
+shape_b = 0.0
+skin = 0
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 2.4
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 507.0
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_285gw"]
+script = ExtResource("3_jb42w")
+name = &"engine_r"
+parent = &"wing_r_in"
+kind = 4
+mass = 3900.0
+com = Vector3(6.086, -1.71, -3.12292)
+inertia = Vector3(9266.36, 9266.36, 2926.22)
+anchor = Vector3(6.086, -0.261061, -0.983535)
+break_force = 573689.0
+break_torque = 927655.0
+p0 = Vector3(6.086, -1.71, -5.18092)
+p1 = Vector3(6.086, -1.71, -0.280924)
+r0 = 1.225
+r1 = 0.882
+shape_a = 0.0
+shape_b = 0.0
+skin = 1
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(8.4035, 8.4035, 0.282861)
+fuel_kg = 175.5
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_it4e1"]
+script = ExtResource("3_jb42w")
+name = &"gear_main_r"
+parent = &"wing_r_in"
+kind = 5
+mass = 1560.0
+com = Vector3(3.634, -2.47475, 1.42276)
+inertia = Vector3(1047.92, 524.784, 1047.92)
+anchor = Vector3(3.634, -0.893326, 1.42276)
+break_force = 1.60633e+06
+break_torque = 2.87451e+06
+p0 = Vector3(3.634, -0.893326, 1.42276)
+p1 = Vector3(3.634, -3.1525, 1.42276)
+r0 = 0.58
+r1 = 0.1276
+shape_a = 2.0
+shape_b = 0.0
+skin = 2
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 0.0
+crush_depth = 0.1
+
+[sub_resource type="Resource" id="Resource_xxapt"]
+script = ExtResource("3_jb42w")
+name = &"hstab_l"
+parent = &"fus_tail"
+kind = 2
+mass = 663.0
+com = Vector3(-2.77014, 1.43208, 21.1434)
+inertia = Vector3(282.082, 1690.92, 1414.43)
+anchor = Vector3(-0.88875, 1.23434, 20.2187)
+break_force = 611935.0
+break_torque = 1.17371e+06
+p0 = Vector3(-0.88875, 1.23434, 19.7633)
+p1 = Vector3(-5.29113, 1.69704, 22.2036)
+r0 = 3.03603
+r1 = 1.19285
+shape_a = 0.1
+shape_b = 0.0
+skin = 0
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 0.0
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_0fc7p"]
+script = ExtResource("3_jb42w")
+name = &"hstab_r"
+parent = &"fus_tail"
+kind = 2
+mass = 663.0
+com = Vector3(2.77014, 1.43208, 21.1434)
+inertia = Vector3(282.082, 1690.92, 1414.43)
+anchor = Vector3(0.88875, 1.23434, 20.2187)
+break_force = 611935.0
+break_torque = 1.17371e+06
+p0 = Vector3(0.88875, 1.23434, 19.7633)
+p1 = Vector3(5.29113, 1.69704, 22.2036)
+r0 = 3.03603
+r1 = 1.19285
+shape_a = 0.1
+shape_b = 0.0
+skin = 0
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 0.0
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_4x3cp"]
+script = ExtResource("3_jb42w")
+name = &"fin"
+parent = &"fus_tail"
+kind = 3
+mass = 1131.0
+com = Vector3(-6.26002e-08, 4.60506, 20.2967)
+inertia = Vector3(4625.48, 1271.12, 3354.36)
+anchor = Vector3(-6.26002e-08, 2.10092, 18.547)
+break_force = 550741.0
+break_torque = 1.64279e+06
+p0 = Vector3(-6.26002e-08, 2.10092, 17.7894)
+p1 = Vector3(-6.26002e-08, 8.06666, 22.4503)
+r0 = 5.05036
+r1 = 1.76763
+shape_a = 0.1
+shape_b = 0.0
+skin = 1
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 0.0
+crush_depth = 0.5
+
+[sub_resource type="Resource" id="Resource_1bjfp"]
+script = ExtResource("3_jb42w")
+name = &"gear_nose"
+parent = &"fus_nose"
+kind = 5
+mass = 530.4
+com = Vector3(-6.26002e-08, -2.6666, -16.8384)
+inertia = Vector3(314.231, 76.5898, 314.231)
+anchor = Vector3(-6.26002e-08, -1.06618, -16.8384)
+break_force = 520145.0
+break_torque = 795588.0
+p0 = Vector3(-6.26002e-08, -1.06618, -16.8384)
+p1 = Vector3(-6.26002e-08, -3.3525, -16.8384)
+r0 = 0.38
+r1 = 0.0836
+shape_a = 2.0
+shape_b = 0.0
+skin = 2
+nose_power = 0.62
+nose_droop = 0.28
+tail_ratio = 0.14
+tail_upsweep = 0.72
+squash = Vector2(1, 1)
+winglet = 0.0
+winglet_style = 0
+top_scale0 = 1.0
+top_scale1 = 1.0
+window_rows = 1
+extras = []
+nose_table = PackedVector4Array()
+flat_bottom = 0.0
+drag_area = Vector3(0, 0, 0)
+fuel_kg = 0.0
+crush_depth = 0.1
+
+[sub_resource type="Resource" id="Resource_2o204"]
+script = ExtResource("5_fp8x8")
+label = "Flight deck"
+part = &"fus_nose"
+first_row = 0
+rows = 1
+z_start = -18.6494
+pitch = 0.8
+abreast = PackedFloat32Array(-0.55, 0.55)
+floor_y = 0.177424
+is_crew = true
+
+[sub_resource type="Resource" id="Resource_aq57k"]
+script = ExtResource("5_fp8x8")
+label = "Cabin"
+part = &"fus_nose"
+first_row = 1
+rows = 2
+z_start = -15.1894
+pitch = 0.81
+abreast = PackedFloat32Array(-1.51, -1.01, -0.51, 0.51, 1.01, 1.51)
+floor_y = -0.0725758
+is_crew = false
+
+[sub_resource type="Resource" id="Resource_6uhkq"]
+script = ExtResource("5_fp8x8")
+label = "Cabin"
+part = &"fus_fwd"
+first_row = 3
+rows = 8
+z_start = -13.5694
+pitch = 0.81
+abreast = PackedFloat32Array(-1.51, -1.01, -0.51, 0.51, 1.01, 1.51)
+floor_y = -0.0725758
+is_crew = false
+
+[sub_resource type="Resource" id="Resource_m51ya"]
+script = ExtResource("5_fp8x8")
+label = "Cabin"
+part = &"fus_mid"
+first_row = 11
+rows = 11
+z_start = -7.08935
+pitch = 0.81
+abreast = PackedFloat32Array(-1.51, -1.01, -0.51, 0.51, 1.01, 1.51)
+floor_y = -0.0725758
+is_crew = false
+
+[sub_resource type="Resource" id="Resource_0fi4x"]
+script = ExtResource("5_fp8x8")
+label = "Cabin"
+part = &"fus_mid_aft"
+first_row = 22
+rows = 3
+z_start = 1.82065
+pitch = 0.81
+abreast = PackedFloat32Array(-1.51, -1.01, -0.51, 0.51, 1.01, 1.51)
+floor_y = -0.0725758
+is_crew = false
+
+[sub_resource type="Resource" id="Resource_3f8lm"]
+script = ExtResource("5_fp8x8")
+label = "Cabin"
+part = &"fus_aft"
+first_row = 25
+rows = 11
+z_start = 4.25065
+pitch = 0.81
+abreast = PackedFloat32Array(-1.51, -1.01, -0.51, 0.51, 1.01, 1.51)
+floor_y = -0.0725758
+is_crew = false
+
+[sub_resource type="Resource" id="Resource_x2rng"]
+script = ExtResource("5_fp8x8")
+label = "Cabin"
+part = &"fus_tail"
+first_row = 36
+rows = 2
+z_start = 13.1606
+pitch = 0.81
+abreast = PackedFloat32Array(-1.51, -1.01, -0.51, 0.51, 1.01, 1.51)
+floor_y = -0.0725758
+is_crew = false
+
+[sub_resource type="Resource" id="Resource_bowvn"]
+script = ExtResource("6_gdxpr")
+name = &"wing_l_0"
+part = &"wing_l_in"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(-3.15275, -0.2935, -1.85133)
+normal = Vector3(0.0958458, 0.995396, 0)
+chord_dir = Vector3(-0.00426497, 0.000410672, -0.999991)
+area = 12.76
+chord = 4.77634
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, 0, 0)
+max_deflection_deg = 0.0
+effectiveness = 0.5
+trim_deg = 0.0
+flap_fraction = 0.85
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = true
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_3lmy2"]
+script = ExtResource("6_gdxpr")
+name = &"wing_l_1"
+part = &"wing_l_in"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(-5.82425, -0.0362642, -0.605591)
+normal = Vector3(0.0958458, 0.995396, 0)
+chord_dir = Vector3(-0.00364263, 0.000350747, -0.999993)
+area = 11.089
+chord = 4.15084
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, 0, 0)
+max_deflection_deg = 0.0
+effectiveness = 0.5
+trim_deg = 0.0
+flap_fraction = 0.85
+spoiler_fraction = 0.6
+roll_spoiler = 0.6
+downwash_source = false
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_nk1tv"]
+script = ExtResource("6_gdxpr")
+name = &"wing_l_2"
+part = &"wing_l_mid"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(-9.7555, 0.342272, 1.22758)
+normal = Vector3(0.0958458, 0.995396, 0)
+chord_dir = Vector3(-0.00272737, 0.000262616, -0.999996)
+area = 16.769
+chord = 3.2304
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, 0, 0)
+max_deflection_deg = 0.0
+effectiveness = 0.5
+trim_deg = 0.0
+flap_fraction = 0.45
+spoiler_fraction = 0.6
+roll_spoiler = 0.6
+downwash_source = false
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_m466r"]
+script = ExtResource("6_gdxpr")
+name = &"wing_l_3"
+part = &"wing_l_out"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(-15.1255, 0.859344, 3.73165)
+normal = Vector3(0.0958458, 0.995396, 0)
+chord_dir = Vector3(-0.00147791, 0.000142307, -0.999999)
+area = 10.9487
+chord = 1.97309
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, 1, 0)
+max_deflection_deg = 20.0
+effectiveness = 0.45
+trim_deg = 0.0
+flap_fraction = 0.0
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = false
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_xox3e"]
+script = ExtResource("6_gdxpr")
+name = &"wing_r_0"
+part = &"wing_r_in"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(3.15275, -0.2935, -1.85133)
+normal = Vector3(-0.0958458, 0.995396, 0)
+chord_dir = Vector3(0.00426497, 0.000410672, -0.999991)
+area = 12.76
+chord = 4.77634
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, 0, 0)
+max_deflection_deg = 0.0
+effectiveness = 0.5
+trim_deg = 0.0
+flap_fraction = 0.85
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = true
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_mklns"]
+script = ExtResource("6_gdxpr")
+name = &"wing_r_1"
+part = &"wing_r_in"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(5.82425, -0.0362642, -0.605591)
+normal = Vector3(-0.0958458, 0.995396, 0)
+chord_dir = Vector3(0.00364263, 0.000350747, -0.999993)
+area = 11.089
+chord = 4.15084
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, 0, 0)
+max_deflection_deg = 0.0
+effectiveness = 0.5
+trim_deg = 0.0
+flap_fraction = 0.85
+spoiler_fraction = 0.6
+roll_spoiler = 0.6
+downwash_source = false
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_auhv0"]
+script = ExtResource("6_gdxpr")
+name = &"wing_r_2"
+part = &"wing_r_mid"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(9.7555, 0.342272, 1.22758)
+normal = Vector3(-0.0958458, 0.995396, 0)
+chord_dir = Vector3(0.00272737, 0.000262616, -0.999996)
+area = 16.769
+chord = 3.2304
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, 0, 0)
+max_deflection_deg = 0.0
+effectiveness = 0.5
+trim_deg = 0.0
+flap_fraction = 0.45
+spoiler_fraction = 0.6
+roll_spoiler = 0.6
+downwash_source = false
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_3khae"]
+script = ExtResource("6_gdxpr")
+name = &"wing_r_3"
+part = &"wing_r_out"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(15.1255, 0.859344, 3.73165)
+normal = Vector3(-0.0958458, 0.995396, 0)
+chord_dir = Vector3(0.00147791, 0.000142307, -0.999999)
+area = 10.9487
+chord = 1.97309
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, -1, 0)
+max_deflection_deg = 20.0
+effectiveness = 0.45
+trim_deg = 0.0
+flap_fraction = 0.0
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = false
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_51ifa"]
+script = ExtResource("6_gdxpr")
+name = &"wing_center"
+part = &"fus_mid"
+airfoil = ExtResource("7_w3wq3")
+position = Vector3(-6.26002e-08, -0.509597, -2.89784)
+normal = Vector3(0, 1, 0)
+chord_dir = Vector3(0, 0.052336, -0.99863)
+area = 19.2667
+chord = 5.3018
+aspect_ratio = 10.4709
+efficiency = 0.81
+full_span = 35.8
+control_mix = Vector3(0, 0, 0)
+max_deflection_deg = 0.0
+effectiveness = 0.5
+trim_deg = 0.0
+flap_fraction = 0.0
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = true
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_oac7n"]
+script = ExtResource("6_gdxpr")
+name = &"hstab_l"
+part = &"hstab_l"
+airfoil = ExtResource("8_ohpsk")
+position = Vector3(-3.08994, 1.46569, 20.9834)
+normal = Vector3(0.104528, 0.994522, 0)
+chord_dir = Vector3(0.000907209, -9.53515e-05, -1)
+area = 12.1722
+chord = 2.11444
+aspect_ratio = 4.6
+efficiency = 0.85
+full_span = 10.5823
+control_mix = Vector3(-1, 0, 0)
+max_deflection_deg = 25.0
+effectiveness = 0.58
+trim_deg = -9.0
+flap_fraction = 0.0
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = false
+downwash = 1.0
+
+[sub_resource type="Resource" id="Resource_8f63i"]
+script = ExtResource("6_gdxpr")
+name = &"hstab_r"
+part = &"hstab_r"
+airfoil = ExtResource("8_ohpsk")
+position = Vector3(3.08994, 1.46569, 20.9834)
+normal = Vector3(-0.104528, 0.994522, 0)
+chord_dir = Vector3(-0.000907209, -9.53515e-05, -1)
+area = 12.1722
+chord = 2.11444
+aspect_ratio = 4.6
+efficiency = 0.85
+full_span = 10.5823
+control_mix = Vector3(-1, 0, 0)
+max_deflection_deg = 25.0
+effectiveness = 0.58
+trim_deg = -9.0
+flap_fraction = 0.0
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = false
+downwash = 1.0
+
+[sub_resource type="Resource" id="Resource_w3ie7"]
+script = ExtResource("6_gdxpr")
+name = &"fin_0"
+part = &"fin"
+airfoil = ExtResource("8_ohpsk")
+position = Vector3(-6.26002e-08, 3.59236, 18.9546)
+normal = Vector3(1, 0, 0)
+chord_dir = Vector3(0, 0, -1)
+area = 12.6166
+chord = 4.22968
+aspect_ratio = 2.8
+efficiency = 0.8
+full_span = 11.9315
+control_mix = Vector3(0, 0, -1)
+max_deflection_deg = 25.0
+effectiveness = 0.55
+trim_deg = 0.0
+flap_fraction = 0.0
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = false
+downwash = 0.0
+
+[sub_resource type="Resource" id="Resource_e1bly"]
+script = ExtResource("6_gdxpr")
+name = &"fin_1"
+part = &"fin"
+airfoil = ExtResource("8_ohpsk")
+position = Vector3(-6.26002e-08, 6.57523, 21.2851)
+normal = Vector3(1, 0, 0)
+chord_dir = Vector3(0, 0, -1)
+area = 7.72058
+chord = 2.58831
+aspect_ratio = 2.8
+efficiency = 0.8
+full_span = 11.9315
+control_mix = Vector3(0, 0, -1)
+max_deflection_deg = 25.0
+effectiveness = 0.55
+trim_deg = 0.0
+flap_fraction = 0.0
+spoiler_fraction = 0.0
+roll_spoiler = 0.0
+downwash_source = false
+downwash = 0.0
+
+[resource]
+script = ExtResource("4_3d0as")
+id = &"abius_a321"
+display_name = "Abius A321neo"
+category = "Narrow-body twin"
+description = "The stretched A320 on new-generation engines. 220 seats, long and nose-heavy."
+paint = Color(0.94, 0.95, 0.97, 1)
+accent = Color(0.194618, 0.0137021, 0.107023, 1)
+parts = Array[ExtResource("3_jb42w")]([SubResource("Resource_kewsp"), SubResource("Resource_byvwj"), SubResource("Resource_l88xr"), SubResource("Resource_frcyi"), SubResource("Resource_o0wrx"), SubResource("Resource_lq3sd"), SubResource("Resource_q60kj"), SubResource("Resource_280or"), SubResource("Resource_jgvlw"), SubResource("Resource_lh40q"), SubResource("Resource_pohfd"), SubResource("Resource_x7a3y"), SubResource("Resource_khu1k"), SubResource("Resource_u8400"), SubResource("Resource_285gw"), SubResource("Resource_it4e1"), SubResource("Resource_xxapt"), SubResource("Resource_0fc7p"), SubResource("Resource_4x3cp"), SubResource("Resource_1bjfp")])
+surfaces = Array[ExtResource("6_gdxpr")]([SubResource("Resource_bowvn"), SubResource("Resource_3lmy2"), SubResource("Resource_nk1tv"), SubResource("Resource_m466r"), SubResource("Resource_xox3e"), SubResource("Resource_mklns"), SubResource("Resource_auhv0"), SubResource("Resource_3khae"), SubResource("Resource_51ifa"), SubResource("Resource_oac7n"), SubResource("Resource_8f63i"), SubResource("Resource_w3ie7"), SubResource("Resource_e1bly")])
+wing_area = 122.4
+wing_span = 35.8
+flap_steps_deg = PackedFloat32Array(0, 5, 15, 25, 40)
+flap_cl_gain = 1.15
+flap_cd_gain = 0.075
+flap_cm_gain = -0.12
+flap_time = 12.0
+spoiler_cl_loss = 0.6
+spoiler_cd_gain = 0.08
+control_rate = 2.2
+trim_rate = 0.1
+yaw_damper = 1.5
+cruise_trim = 0.0
+fbw_max_g = 2.5
+fbw_min_g = -1.0
+fbw_roll_rate_deg = 15.0
+fbw_aoa_limit_deg = 13.0
+cruise_throttle = 0.21
+livery = {
+&"cockpit_a": Vector4(1.6, 3.5, 0.32, 0.15),
+&"cockpit_b": Vector4(0.72, 0.9, 0.07, 0),
+&"cockpit_splits": Vector4(2.3, 2.92, 0, 0),
+&"doors": [Vector4(5.04, 0.81, 1.85, -0.12), Vector4(15.4, 0.81, 1.85, -0.12), Vector4(25.8, 0.81, 1.85, -0.12), Vector4(36.47, 0.81, 1.79, -0.12)],
+&"paint": {
+&"base": Color(0.921582, 0.904661, 0.913099, 1),
+&"belly": Color(0.0684782, 0.0116122, 0.0497066, 1),
+&"belly_line": Vector4(-0.828, 33.3825, 0.0558077, 0.03),
+&"cheats": [[Color(0.539479, 0.0295568, 0.194618, 1), Vector4(-0.35, 0.3, 35.608, 0.140418)]],
+&"cowl": Color(0.539479, 0.0295568, 0.194618, 1),
+&"fin_geo": Vector4(37.8162, 1.5525, 0.918852, 5.05036),
+&"fin_geo2": Vector4(1.76763, 5.96574, 0, 0),
+&"fin_shapes": [[6, 0.35, 0.5, 1.0, Color(0.0684782, 0.0116122, 0.0497066, 1), 0.0], [1, 0.62, 0.62, 0.22, Color(0.539479, 0.0295568, 0.194618, 1), 0.0]],
+&"lip": Color(0.921582, 0.904661, 0.913099, 1),
+&"radome": Color(0.0241576, 0.028426, 0.0368894, 1),
+&"radome_len": 1.3,
+&"texts": [["CALYRA", Color(0.0684782, 0.0116122, 0.0497066, 1), Vector4(16.9138, 1.12, 0.6, 0.21)], ["XN-CLA", Color(0.0684782, 0.0116122, 0.0497066, 1), Vector4(36.4982, -0.23, 0.32, 0.21)]]
+},
+&"panel_lines": Vector4(2.4, 0.01, 0.2, 0),
+&"win_row0": Vector4(0.67, 6.1, 34.5, 1),
+&"win_row1": Vector4(0, 0, 0, 0),
+&"win_size": Vector4(0.23, 0.32, 0.0874, 0.533)
+}
+engines = Array[ExtResource("1_tfo8d")]([SubResource("Resource_67s14"), SubResource("Resource_o6n5c")])
+gear = Array[ExtResource("2_d8r50")]([SubResource("Resource_nmmjy"), SubResource("Resource_d6gpr"), SubResource("Resource_vpgte")])
+gear_time = 6.0
+seat_blocks = Array[ExtResource("5_fp8x8")]([SubResource("Resource_2o204"), SubResource("Resource_aq57k"), SubResource("Resource_6uhkq"), SubResource("Resource_m51ya"), SubResource("Resource_0fi4x"), SubResource("Resource_3f8lm"), SubResource("Resource_x2rng")])
+fred_seats = PackedInt32Array(0, 110, 4, 222, 56, 166, 90, 134, 28, 198, 98, 124)
+body_wave_drag = 1.5
+v_rotate = 77.0
+v_cruise = 128.6
+v_never_exceed = 196.0
+ground_clearance = 3.485

@@ -114,7 +114,7 @@ const V_VOLUME := 0.095
 func _airliner_specs() -> Array[Dictionary]:
 	var abius := Color(0.94, 0.95, 0.97)
 	var bing := Color(0.95, 0.95, 0.93)
-	return [
+	var specs: Array[Dictionary] = [
 		{
 			id = &"abius_a320", name = "Abius A320-200", category = "Narrow-body twin",
 			desc = "The single-aisle workhorse. 180 seats, fly-by-wire, forgiving low-speed handling.",
@@ -373,6 +373,184 @@ func _airliner_specs() -> Array[Dictionary]:
 			v_rotate = 80.0, v_cruise = 128.6, v_ne = 196.0,
 		},
 	]
+	specs.append_array(_derived_specs(specs))
+	return specs
+
+
+## Types built from published figures (length, span, wing area, fuselage
+## width, engine thrust and size), not measured from airport-planning drawings
+## like the types above. Their nose and tail shapes are the measured ones of
+## the closest relative, moved for a stretch or scaled to a narrower or wider
+## body, so they are approximations. Door and window positions are estimates.
+## Masses are typical flight weights, not maximum take-off weights.
+func _derived_specs(base: Array[Dictionary]) -> Array[Dictionary]:
+	var abius := Color(0.94, 0.95, 0.97)
+	var bing := Color(0.95, 0.95, 0.93)
+	var a320 := _find_spec(base, &"abius_a320")
+	var a330 := _find_spec(base, &"abius_a330")
+	var b737 := _find_spec(base, &"bing_737")
+	var b787 := _find_spec(base, &"bing_787")
+	return [
+		{
+			id = &"abius_a321", name = "Abius A321neo", category = "Narrow-body twin",
+			desc = "The stretched A320 on new-generation engines. 220 seats, long and nose-heavy.",
+			paint = abius, accent = Color("#7A1F5C").srgb_to_linear(), nose_power = 0.58,
+			length = 44.51, width = 3.95, mass = 78000.0, span = 35.8, area = 122.4, sweep = 25.0,
+			taper = 0.24, winglet = 2.4, winglet_style = 0,
+			engines = [0.34], thrust = 147000.0, engine_d = 2.45, engine_len = 4.9, engine_mass = 3900.0,
+			rows = 37, groups = [3, 3], wheels = 2,
+			# The A320's nose; its tail cone moved back by the 6.94 m stretch.
+			height = 4.14, nose_cap_m = 6.0, nose_table = a320.nose_table,
+			tail_table = _derive_table(a320.tail_table, 37.57, 44.51, 1.0, 1.0, 1.0),
+			win_w = 0.23, win_h = 0.32, win_pitch = 0.533, win_z = 0.67, win_first = 6.1, win_last = 34.5,
+			doors = [[5.04, 0.81, 1.85, -0.12], [15.4, 0.81, 1.85, -0.12], [25.8, 0.81, 1.85, -0.12],
+				[36.47, 0.81, 1.79, -0.12]],
+			windscreen = a320.windscreen,
+			# Original fictional airline "Calyra": plum belly, magenta band.
+			scheme = { base = "#F6F4F5", belly = "#4A1C3F", belly_z = -0.4, belly_sweep = 0.75, belly_end = -0.1,
+				cheats = [["#C2307A", 0.3, -0.35, 0.8, 0.9]],
+				texts = [["CALYRA", "#4A1C3F", 0.6, 0.38, 0.45], ["XN-CLA", "#4A1C3F", 0.32, 0.82, -0.9]],
+				radome = "#2B2F36", radome_len = 1.3, cowl = "#C2307A", lip = "#F6F4F5",
+				fin_shapes = [[6, 0.35, 0.5, 1.0, "#4A1C3F"], [1, 0.62, 0.62, 0.22, "#C2307A"]] },
+			v_rotate = 77.0, v_cruise = 128.6, v_ne = 196.0,
+		},
+		{
+			id = &"abius_a220", name = "Abius A220-300", category = "Narrow-body twin",
+			desc = "Small, light and quiet: 140 seats five abreast, big windows, geared-fan engines.",
+			paint = abius, accent = Color("#2F6B3A").srgb_to_linear(), nose_power = 0.62,
+			length = 38.71, width = 3.71, mass = 55000.0, span = 35.1, area = 112.3, sweep = 25.0,
+			taper = 0.24, winglet = 1.2, winglet_style = 1,
+			engines = [0.32], thrust = 104000.0, engine_d = 2.15, engine_len = 4.3, engine_mass = 2900.0,
+			rows = 28, groups = [2, 3], wheels = 2,
+			# The A320's nose and tail scaled to the narrower, rounder body.
+			nose_cap_m = 5.52, nose_table = _derive_table(a320.nose_table, 0.0, 0.0, 0.92, 0.896, 0.939),
+			tail_table = _derive_table(a320.tail_table, 37.57, 38.71, 0.95, 0.896, 0.939),
+			win_w = 0.28, win_h = 0.41,
+			windscreen = { s0 = 1.47, s1 = 3.22, sill0 = 0.29, sill1 = 0.13, top0 = 0.65, top1 = 0.81,
+				splits = [2.12, 2.69] },
+			# Original fictional airline "Tallisk": forest-green belly and tail, lime chevrons.
+			scheme = { base = "#F4F6F3", belly = "#2F6B3A", belly_z = -0.5, belly_sweep = 0.8, belly_end = -0.2,
+				cheats = [["#9BC53D", 0.12, -0.42, 0.8, 0.0]],
+				texts = [["TALLISK", "#2F6B3A", 0.55, 0.4, 0.5], ["XN-TLK", "#2F6B3A", 0.3, 0.82, -0.9]],
+				radome = "#2B2F36", radome_len = 1.1, cowl = "#9BC53D", lip = "#2F6B3A",
+				fin_shapes = [[6, 0.3, 0.5, 1.0, "#2F6B3A"], [4, 0.6, 0.62, 0.16, "#9BC53D"],
+					[4, 0.6, 0.48, 0.16, "#9BC53D"]] },
+			v_rotate = 68.0, v_cruise = 128.6, v_ne = 190.0,
+		},
+		{
+			id = &"abius_a340", name = "Abius A340-600", category = "Four-engine wide-body",
+			desc = "Very long four-engine wide-body. 380 seats and a notoriously long take-off run.",
+			paint = abius, accent = Color("#6B1E2E").srgb_to_linear(), nose_power = 0.58,
+			length = 75.36, width = 5.64, mass = 300000.0, span = 63.45, area = 439.4, sweep = 31.1,
+			taper = 0.22, winglet = 2.7, winglet_style = 0,
+			engines = [0.33, 0.62], thrust = 249000.0, engine_d = 3.0, engine_len = 5.9, engine_mass = 6300.0,
+			rows = 44, groups = [2, 4, 2], wheels = 4,
+			# The A330's nose (same body); its tail cone moved back by the 11.67 m stretch.
+			nose_cap_m = 9.0, nose_table = a330.nose_table,
+			tail_table = _derive_table(a330.tail_table, 63.69, 75.36, 1.0, 1.0, 1.0),
+			win_w = 0.25, win_h = 0.36, win_pitch = 0.533, win_z = 1.13, win_first = 6.9, win_last = 61.3,
+			doors = [[5.3, 1.07, 1.93, -0.045], [21.2, 1.07, 1.93, -0.045], [43.4, 1.07, 1.93, -0.045],
+				[62.6, 1.07, 1.93, -0.045]],
+			windscreen = a330.windscreen,
+			# Original fictional airline "Orvessa": burgundy band and tail, silver pinstripe.
+			scheme = { base = "#F7F6F4", belly = "#B8BDC4", belly_z = -0.45, belly_sweep = 0.75, belly_end = -0.1,
+				cheats = [["#6B1E2E", 0.55, -0.45, 0.7, 1.1], ["#A9AFB7", 0.12, 0.2, 0.7, 1.7]],
+				texts = [["ORVESSA", "#6B1E2E", 0.85, 0.36, 0.6], ["XN-ORV", "#6B1E2E", 0.42, 0.82, -1.3]],
+				radome = "#2B2F36", radome_len = 1.8, cowl = "#6B1E2E", lip = "#C9CED6",
+				fin_shapes = [[6, 0.0, 0.5, 1.0, "#6B1E2E"], [2, 0.5, 0.62, 0.3, "#F7F6F4", 0.04]] },
+			v_rotate = 84.0, v_cruise = 128.6, v_ne = 185.0,
+		},
+		{
+			id = &"bing_757", name = "Bing 757-200", category = "Narrow-body twin",
+			desc = "Long, slender and overpowered. 200 seats on tall landing gear; leaps off short runways.",
+			paint = bing, accent = Color("#B3202A").srgb_to_linear(), nose_power = 0.7,
+			length = 47.32, width = 3.76, mass = 90000.0, span = 38.05, area = 185.25, sweep = 25.0,
+			taper = 0.24, winglet = 2.5, winglet_style = 0,
+			engines = [0.34], thrust = 178000.0, engine_d = 2.5, engine_len = 5.2, engine_mass = 4400.0,
+			dorsal = 0.3, nose_droop = 0.18,
+			rows = 33, groups = [3, 3], wheels = 4,
+			# The 737's body section: its nose, and its tail cone moved back 7.82 m.
+			height = 4.01, nose_cap_m = 7.9, nose_table = b737.nose_table,
+			tail_table = _derive_table(b737.tail_table, 39.5, 47.32, 1.0, 1.0, 1.0),
+			win_w = 0.25, win_h = 0.36, win_pitch = 0.51, win_z = 0.45, win_first = 6.15, win_last = 38.7,
+			doors = [[5.03, 0.84, 1.83, -0.45], [12.6, 0.84, 1.83, -0.45], [19.1, 0.5, 0.9, -0.1],
+				[20.0, 0.5, 0.9, -0.1], [39.9, 0.84, 1.83, -0.45]],
+			windscreen = b737.windscreen,
+			# Original fictional airline "Ambrel": red cheatline and tail, charcoal belly.
+			scheme = { base = "#F5F5F2", belly = "#3A3F47", belly_z = -0.5, belly_sweep = 0.78, belly_end = -0.2,
+				cheats = [["#B3202A", 0.3, -0.32, 0.8, 1.4], ["#3A3F47", 0.06, -0.55, 0.8, 0.9]],
+				texts = [["AMBREL", "#B3202A", 0.6, 0.36, 0.5], ["AB-7572", "#3A3F47", 0.32, 0.82, -1.0]],
+				radome = "#2B2F36", radome_len = 1.2, cowl = "#B3202A", lip = "#F5F5F2",
+				fin_shapes = [[6, 0.0, 0.5, 1.0, "#B3202A"], [5, 0.45, 0.6, 0.3, "#F5F5F2"]] },
+			v_rotate = 72.0, v_cruise = 128.6, v_ne = 190.0,
+		},
+		{
+			id = &"bing_767", name = "Bing 767-300ER", category = "Wide-body twin",
+			desc = "The twin that opened up long overwater flights. 269 seats, seven abreast.",
+			paint = bing, accent = Color("#D9741F").srgb_to_linear(), nose_power = 0.7,
+			length = 54.94, width = 5.03, height = 5.41, mass = 140000.0, span = 47.57, area = 283.3,
+			sweep = 31.5, taper = 0.2, winglet = 2.6, winglet_style = 0, nose_droop = 0.15,
+			engines = [0.33], thrust = 270000.0, engine_d = 2.9, engine_len = 5.4, engine_mass = 5600.0,
+			rows = 38, groups = [2, 3, 2], wheels = 4,
+			win_w = 0.25, win_h = 0.36, win_pitch = 0.51,
+			# The 737's nose scaled up to the wider body (the 757 and 767 share a
+			# flight deck), and the 787's tail cone scaled down.
+			nose_cap_m = 9.16, nose_table = _derive_table(b737.nose_table, 0.0, 0.0, 1.16, 1.349, 1.338),
+			tail_table = _derive_table(b787.tail_table, 62.81, 54.94, 0.88, 0.911, 0.872),
+			windscreen = { s0 = 1.74, s1 = 3.54, sill0 = 0.4, sill1 = 0.4, top0 = 0.89, top1 = 1.35,
+				splits = [2.15, 2.73] },
+			# Original fictional airline "Sundra": orange and gold sweep, a sun on the tail.
+			scheme = { base = "#FAF8F4", belly = "#5B4636", belly_z = -0.5, belly_sweep = 0.8, belly_end = -0.2,
+				cheats = [["#D9741F", 0.35, -0.3, 0.75, 1.2], ["#F2B134", 0.12, 0.1, 0.75, 1.7]],
+				texts = [["SUNDRA", "#D9741F", 0.75, 0.38, 0.55], ["SN-7673", "#5B4636", 0.38, 0.82, -1.1]],
+				radome = "#2B2F36", radome_len = 1.5, cowl = "#D9741F", lip = "#F2B134",
+				fin_shapes = [[6, 0.0, 0.5, 1.0, "#D9741F"], [1, 0.5, 0.66, 0.3, "#F2B134"],
+					[3, 0.5, 0.45, 0.025, "#FAF8F4"], [3, 0.5, 0.38, 0.025, "#FAF8F4"]] },
+			v_rotate = 80.0, v_cruise = 128.6, v_ne = 190.0,
+		},
+		{
+			id = &"embrava_e190", name = "Embrava E190", category = "Regional jet",
+			desc = "The regional jet: 100 seats four abreast, no middle seats, short hops.",
+			paint = Color(0.95, 0.95, 0.95), accent = Color("#2A7AB8").srgb_to_linear(), nose_power = 0.62,
+			length = 36.24, width = 3.01, height = 3.35, mass = 42000.0, span = 28.72, area = 92.53,
+			sweep = 23.5, taper = 0.28, winglet = 1.5, winglet_style = 0,
+			engines = [0.33], thrust = 82000.0, engine_d = 1.75, engine_len = 3.6, engine_mass = 2000.0,
+			rows = 25, groups = [2, 2], wheels = 2,
+			# The A320's nose and tail scaled down to the narrow double-bubble body.
+			nose_cap_m = 4.8, nose_table = _derive_table(a320.nose_table, 0.0, 0.0, 0.8, 0.809, 0.762),
+			tail_table = _derive_table(a320.tail_table, 37.57, 36.24, 0.85, 0.809, 0.762),
+			win_w = 0.22, win_h = 0.33,
+			windscreen = { s0 = 1.28, s1 = 2.8, sill0 = 0.26, sill1 = 0.12, top0 = 0.58, top1 = 0.73,
+				splits = [1.84, 2.34] },
+			# Original fictional airline "Pellin": blue belly and tail, sky-blue bars.
+			scheme = { base = "#F4F6F8", belly = "#2A7AB8", belly_z = -0.4, belly_sweep = 0.7, belly_end = 0.0,
+				cheats = [["#7CC4E8", 0.1, -0.28, 0.7, 0.3]],
+				texts = [["PELLIN", "#2A7AB8", 0.45, 0.4, 0.45], ["PL-1903", "#2A7AB8", 0.26, 0.82, -0.8]],
+				radome = "#2B2F36", radome_len = 0.9, cowl = "#2A7AB8", lip = "#F4F6F8",
+				fin_shapes = [[6, 0.0, 0.5, 1.0, "#2A7AB8"], [7, 0.4, 0.3, 0.45, "#7CC4E8", 0.06],
+					[7, 0.55, 0.3, 0.45, "#F4F6F8", 0.06]] },
+			v_rotate = 66.0, v_cruise = 128.6, v_ne = 180.0,
+		},
+	]
+
+
+func _find_spec(specs: Array[Dictionary], id: StringName) -> Dictionary:
+	for spec: Dictionary in specs:
+		if spec.id == id:
+			return spec
+	push_error("no spec %s" % id)
+	return {}
+
+
+## A measured nose or tail table re-used for a related type: stations are
+## moved from `from` to `to` and scaled about it by `ks`; crown and keel are
+## scaled by `ky` and half-widths by `kx`.
+func _derive_table(table: Array, from: float, to: float, ks: float, ky: float, kx: float) -> Array:
+	var out: Array = []
+	for row: Variant in table:
+		var a := row as Array
+		out.append([to + (float(a[0]) - from) * ks, float(a[1]) * ky, float(a[2]) * ky, float(a[3]) * kx])
+	return out
 
 
 ## Seat X positions for seat groups separated by aisles, e.g. [3, 4, 3].

@@ -1,11 +1,17 @@
 {
+  "abius_a220": {"trim": 0.00, "throttle": 0.24},
   "abius_a320": {"trim": 0.00, "throttle": 0.23},
-  "abius_a330": {"trim": 0.00, "throttle": 0.22},
+  "abius_a321": {"trim": 0.00, "throttle": 0.21},
+  "abius_a330": {"trim": 0.00, "throttle": 0.33},
+  "abius_a340": {"trim": 0.00, "throttle": 0.32},
   "abius_a350": {"trim": 0.00, "throttle": 0.24},
   "abius_a380": {"trim": 0.00, "throttle": 0.28},
-  "bing_737": {"trim": 0.12, "throttle": 0.23},
-  "bing_747": {"trim": 0.14, "throttle": 0.19},
-  "bing_777": {"trim": 0.23, "throttle": 0.16},
+  "bing_737": {"trim": 0.13, "throttle": 0.22},
+  "bing_747": {"trim": 0.16, "throttle": 0.19},
+  "bing_757": {"trim": 0.13, "throttle": 0.40},
+  "bing_767": {"trim": 0.09, "throttle": 0.17},
+  "bing_777": {"trim": 0.24, "throttle": 0.16},
   "bing_787": {"trim": 0.18, "throttle": 0.33},
+  "embrava_e190": {"trim": 0.08, "throttle": 0.26},
   "lockhid_f16": {"trim": 0.00, "throttle": 0.20}
 }

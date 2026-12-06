@@ -93,10 +93,15 @@ built is marked *(planned)*.
   airfoil, control mix), engines, gear and seat blocks. `AirframeBuilder`
   turns it into rigid bodies, colliders, joints and procedural meshes
   (`MeshFactory`). The runtime has no per-type code; a new plane is a new
-  `.tres`. The nine shipped planes are written by `tools/gen_aircraft.gd`
+  `.tres`. The fifteen shipped planes are written by `tools/gen_aircraft.gd`
   from one spec table of real dimensions and masses (length, fuselage width,
-  span, wing area, operating mass, thrust, seat rows): Abius A320, A330,
-  A350, A380, Bing 737, 747, 777, 787 and the Lockhid F-16. Joint strengths,
+  span, wing area, operating mass, thrust, seat rows): Abius A220, A320,
+  A321neo, A330, A340-600, A350, A380, Bing 737, 747, 757, 767, 777, 787,
+  the Embrava E190 and the Lockhid F-16. The A321neo, A220, A340-600, 757,
+  767 and E190 (`_derived_specs`) come from published figures only: their
+  nose and tail tables are a measured relative's, moved for a stretch or
+  scaled to the body (`_derive_table`), and their doors and windows are
+  estimates. Joint strengths,
   tail sizes and gear are scaled from weight and geometry by the rules in
   `_airliner()`, so a new airliner is one more spec entry.
 - **Airframe is multi-body from the start.** Every part is an `AircraftPart`

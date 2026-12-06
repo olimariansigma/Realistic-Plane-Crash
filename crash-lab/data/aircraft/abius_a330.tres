@@ -1287,7 +1287,7 @@ fbw_max_g = 2.5
 fbw_min_g = -1.0
 fbw_roll_rate_deg = 15.0
 fbw_aoa_limit_deg = 13.0
-cruise_throttle = 0.22
+cruise_throttle = 0.33
 livery = {
 &"cockpit_a": Vector4(1.45, 3.2, 0.38, 0.35),
 &"cockpit_b": Vector4(0.85, 0.95, 0.07, 0),
