@@ -23,6 +23,8 @@ cp "$PROJECT_DIR/build/packs/crash-lab-linux.pck" "$PROJECT_DIR/build/packs/mani
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 (cd "$WORK/www" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) & SRV=$!
 for _ in $(seq 50); do curl -s "http://127.0.0.1:$PORT/manifest.json" >/dev/null && break; sleep 0.1; done
+# Exports read the export templates from the real data dir: keep it for them.
+REAL_XDG="${XDG_DATA_HOME-}"
 export XDG_DATA_HOME="$WORK/data"
 URL="http://127.0.0.1:$PORT/"
 fail() { echo "LAUNCHER TEST FAIL: $1"; grep -vE "JAVA|^Picked|^\s*$" "$WORK/log" | head -30; exit 1; }
@@ -78,11 +80,12 @@ grep -q "too old" "$WORK/log" || fail "6: old launcher not detected"
 grep -q "DOWNLOADING" "$WORK/log" && fail "6: downloaded a build this launcher cannot run"
 # 7. Bundled game, fresh install, no server.
 kill "$SRV"; SRV=""
-BUNDLE=linux "$PROJECT_DIR/tools/build_launcher.sh" linux >/dev/null || fail "7: bundled launcher build"
+build() { if [ -n "$REAL_XDG" ]; then XDG_DATA_HOME="$REAL_XDG" "$@"; else env -u XDG_DATA_HOME "$@"; fi; }
+build env BUNDLE=linux "$PROJECT_DIR/tools/build_launcher.sh" linux >/dev/null || fail "7: bundled launcher build"
 export XDG_DATA_HOME="$WORK/data2"; mkdir -p "$XDG_DATA_HOME"
 env CRASHLAB_RELEASES_URL="$URL" CRASHLAB_LAUNCHER_AUTOPLAY=1 timeout 60 "$BIN" --headless --quit-after 900 >"$WORK/log" 2>&1
 grep -q "installed the bundled game" "$WORK/log" || fail "7: bundled game not installed"
 grep -q "LAUNCHER: STARTING" "$WORK/log" || fail "7: did not start the bundled game"
 grep -qE "^(SCRIPT ERROR|ERROR)" "$WORK/log" && fail "7: errors starting the bundled game"
-"$PROJECT_DIR/tools/build_launcher.sh" linux >/dev/null || fail "7: rebuilding the plain launcher"
+build "$PROJECT_DIR/tools/build_launcher.sh" linux >/dev/null || fail "7: rebuilding the plain launcher"
 echo "LAUNCHER TEST PASS: first install + full playthrough, up to date, corrupt pack rejected, update, offline play, launcher too old, bundled game offline"
