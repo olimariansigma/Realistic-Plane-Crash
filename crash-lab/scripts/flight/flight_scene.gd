@@ -130,7 +130,9 @@ func _ready() -> void:
 	var weather := aircraft.weather
 	var wind_note := "" if weather.is_calm() else "  -  WIND %s FROM %03d" % [
 			Weather.PRESET_NAMES[weather.preset].to_upper(), roundi(weather.from_deg())]
-	hud.show_message("%s  -  %s%s" % [def.display_name, GameState.START_MODE_NAMES[_game.start_mode], wind_note], 3.0)
+	var keys_note := "  -  F1: KEYS" if FlightHud.is_desktop() else ""
+	hud.show_message("%s  -  %s%s%s" % [def.display_name, GameState.START_MODE_NAMES[_game.start_mode], wind_note,
+			keys_note], 4.0)
 	print("Flight ready: %s, %d parts, %d surfaces" % [def.id, aircraft.parts.size(), aircraft.surfaces.size()])
 
 

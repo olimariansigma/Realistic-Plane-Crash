@@ -3,6 +3,13 @@ extends Control
 ## Touch flight HUD: writes the pilot's ControlState, reads FlightTelemetry.
 ## Root ignores the mouse so 3D input is never blocked; unconsumed touches
 ## become camera drag / pinch. Runs while paused so the pause menu works.
+##
+## Keyboard and mouse (the Windows build, or any phone with a keyboard): the
+## keys move the on-screen stick, rudder and throttle exactly as a finger
+## would, so they get the same expo, deadzone and smoothing, and the HUD shows
+## what the keys are doing. Physical key positions, so WASD stays WASD on
+## other layouts. The mouse drags the camera (touch emulation) and its wheel
+## zooms. F1 shows the key list (KEY_HELP).
 
 signal camera_cycle_requested
 ## Finger dragged on free screen area, in px.
@@ -25,6 +32,27 @@ var touch_blockers: Array[Control] = []
 var replay_camera: bool = false
 
 const EXPO: float = 1.6
+## A held key moves the stick at this many full deflections per second, and a
+## released one lets it spring back faster.
+const KEY_RATE: float = 2.5
+const KEY_RETURN: float = 6.0
+## Throttle keys: full range in this many seconds.
+const KEY_THROTTLE_TIME: float = 2.5
+const WHEEL_STEP: float = 1.12
+const KEY_HELP := """KEYBOARD                                     (F1 closes)
+W S  /  Up Down        pitch: push / pull
+A D  /  Left Right     roll
+Q E                    rudder
+Shift R  /  Ctrl F     throttle up / down
+Z  /  X                throttle idle / full
+G                      gear
+V  /  C                flaps down / up
+B  /  Space (hold)     wheel brakes
+N                      spoilers
+Tab                    camera view    (mouse drag: look, wheel: zoom)
+K                      cutaway
+Esc  /  P              pause
+F11                    full screen"""
 ## Seconds per unit of _settings.stick_smoothing.
 const SMOOTH_TIME_SCALE: float = 0.25
 const TELEMETRY_PERIOD: float = 0.1
@@ -53,6 +81,9 @@ var _gyro_was_enabled: bool = false
 ## Free-area touches (camera): two slots, no per-event allocation.
 var _cam_index: PackedInt32Array = PackedInt32Array([-1, -1])
 var _cam_pos: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO])
+## Keyboard stick: x roll, y pitch (+ = pull), z rudder; each -1..1.
+var _key_axes: Vector3 = Vector3.ZERO
+var _help: Label
 
 var _settings: SettingsStore = SettingsStore.instance()
 
@@ -111,6 +142,22 @@ func _ready() -> void:
 	_refresh_telemetry()
 	_apply_safe_area()
 	get_viewport().size_changed.connect(_apply_safe_area)
+	_help = Label.new()
+	_help.text = KEY_HELP
+	_help.add_theme_stylebox_override(&"normal", UiStyle.panel_box(Color(0.05, 0.06, 0.08, 0.92)))
+	_help.add_theme_color_override(&"font_color", UiStyle.TEXT)
+	_help.add_theme_font_size_override(&"font_size", 19)
+	_help.set_anchors_preset(Control.PRESET_CENTER)
+	_help.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_help.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help.hide()
+	add_child(_help)
+
+
+## True on a computer: the HUD then mentions the keyboard.
+static func is_desktop() -> bool:
+	return OS.has_feature("pc")
 
 
 ## Keeps every flight widget inside the display's safe area. The widgets are
@@ -231,7 +278,68 @@ func _process(delta: float) -> void:
 		_tel_accum = 0.0
 		_refresh_telemetry()
 	if _controls != null:
+		_read_keys(delta)
 		_write_controls(delta)
+
+
+## Keys held: drive the stick, rudder and throttle widgets like a finger.
+func _read_keys(delta: float) -> void:
+	var want := Vector3(
+			_key(KEY_D, KEY_RIGHT) - _key(KEY_A, KEY_LEFT),
+			_key(KEY_S, KEY_DOWN) - _key(KEY_W, KEY_UP),
+			_key(KEY_E) - _key(KEY_Q))
+	for i: int in 3:
+		var rate: float = KEY_RATE if want[i] != 0.0 else KEY_RETURN
+		_key_axes[i] = move_toward(_key_axes[i], want[i], rate * delta)
+	if not _stick.is_pressed():
+		_stick.value = Vector2(_key_axes.x, _key_axes.y)
+	if not _rudder.is_pressed():
+		_rudder.value = _key_axes.z
+	var th: float = maxf(_key(KEY_SHIFT, KEY_R), _key(KEY_PAGEUP)) - maxf(_key(KEY_CTRL, KEY_F), _key(KEY_PAGEDOWN))
+	if th != 0.0 and not _throttle.is_pressed():
+		_throttle.value = clampf(_throttle.value + th * delta / KEY_THROTTLE_TIME, 0.0, 1.0)
+
+
+func _key(a: Key, b: Key = KEY_NONE) -> float:
+	return 1.0 if Input.is_physical_key_pressed(a) or (b != KEY_NONE and Input.is_physical_key_pressed(b)) else 0.0
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo:
+		return
+	var code := k.physical_keycode
+	if code == KEY_F1 or code == KEY_H:
+		_help.visible = not _help.visible
+		return
+	# The rest only while flying (not over the crash report or its replay).
+	if not _flight_layer.visible:
+		return
+	if code == KEY_ESCAPE or code == KEY_P:
+		_set_paused(not get_tree().paused)
+		return
+	if get_tree().paused:
+		return
+	match code:
+		KEY_G:
+			_gear.pressed = not _gear.pressed
+		KEY_V:
+			_step_flap(1)
+		KEY_C:
+			_step_flap(-1)
+		KEY_N:
+			_spoilers.pressed = not _spoilers.pressed
+		KEY_Z:
+			_throttle.value = 0.0
+		KEY_X:
+			_throttle.value = 1.0
+		KEY_TAB:
+			camera_cycle_requested.emit()
+		KEY_K:
+			_cut_button.pressed = not _cut_button.pressed
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 
 func _write_controls(delta: float) -> void:
@@ -268,7 +376,7 @@ func _write_controls(delta: float) -> void:
 	_controls.throttle = _throttle.value
 	_controls.flap_step = _flap
 	_controls.gear_down = _gear.pressed
-	_controls.brake = 1.0 if _brake.pressed else 0.0
+	_controls.brake = 1.0 if _brake.pressed or _key(KEY_B, KEY_SPACE) > 0.0 else 0.0
 	_controls.spoilers = _spoilers.pressed
 
 
@@ -346,7 +454,13 @@ func _input(event: InputEvent) -> void:
 	# its control bar (a touch blocker).
 	if get_tree().paused or _overlay.visible or not (_flight_layer.visible or replay_camera):
 		return
-	if event is InputEventScreenTouch:
+	if event is InputEventMouseButton:
+		var wheel := event as InputEventMouseButton
+		if wheel.pressed and wheel.button_index == MOUSE_BUTTON_WHEEL_UP:
+			camera_zoom.emit(WHEEL_STEP)
+		elif wheel.pressed and wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			camera_zoom.emit(1.0 / WHEEL_STEP)
+	elif event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
 			for blocker: Control in touch_blockers:

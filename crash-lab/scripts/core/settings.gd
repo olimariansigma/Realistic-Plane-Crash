@@ -30,7 +30,8 @@ var auto_trim: bool = true
 ## false = knots / feet / fpm, true = km/h / m / m/s.
 var units_metric: bool = false
 ## 0 low, 1 medium, 2 high.
-var graphics_quality: int = 1
+## High by default on a computer, medium on a phone.
+var graphics_quality: int = 2 if OS.has_feature("pc") else 1
 var show_fps: bool = true
 var sound_on: bool = true
 ## Weather for the next flight: Weather.PRESET_NAMES and DIRECTION_NAMES indices.
@@ -79,7 +80,7 @@ func reset_defaults() -> void:
 	gyro_sensitivity = 1.0
 	auto_trim = true
 	units_metric = false
-	graphics_quality = 1
+	graphics_quality = 2 if OS.has_feature("pc") else 1
 	show_fps = true
 	sound_on = true
 	wind_strength = 0
