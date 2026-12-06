@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
-# Publishes a build to the public releases repo, where the launcher finds it.
+# Publishes a build as a GitHub release of the public game repo, where the
+# launcher finds it (launcher.gd RELEASES_URL).
 #   tools/publish_release.sh "<what's new>"
 # Exports the Android and Windows game packs + manifest.json and the launcher
 # (APK and Windows zip, so "latest" always carries a launcher to install), scans
 # them for anything that looks like a key, then creates a GitHub release: as a
 # draft first, published (and marked latest) only once every file is uploaded,
 # so the launcher never sees a half-finished release.
-# Env: RELEASES_REPO (default olimariansigma/crash-lab-releases).
+# Env: RELEASES_REPO (default olimariansigma/Realistic-Plane-Crash). The release's tag
+# points at the current commit, which must be pushed.
 set -uo pipefail
 source "$(dirname "$0")/_env.sh"
-REPO="${RELEASES_REPO:-olimariansigma/crash-lab-releases}"
-NOTES="${1:?usage: publish_release.sh \"<what's new>\"}"
+REPO="${RELEASES_REPO:-olimariansigma/Realistic-Plane-Crash}"
+HEAD_SHA="$(git -C "$PROJECT_DIR" rev-parse HEAD)"
+[ -n "$(git -C "$PROJECT_DIR" branch -r --contains "$HEAD_SHA" 2>/dev/null)" ] \
+  || { echo "PUBLISH FAIL: push the current commit first (the release tag points at it)"; exit 1; }
+[ -z "$(git -C "$PROJECT_DIR" status --porcelain)" ] \
+  || { echo "PUBLISH FAIL: commit your changes first (the build number is the commit count)"; exit 1; }
+NOTES="${1:?usage: publish_release.sh \"<notes>\"}"
 L="$(cd "$PROJECT_DIR/../launcher" && pwd)"
 P="$PROJECT_DIR/build/packs"
 PACK_PLATFORMS="android windows" "$PROJECT_DIR/tools/export_packs.sh" "$NOTES" || exit 1
@@ -37,7 +44,8 @@ Install once, then the launcher updates the game by itself:
 - Android: CrashLab.apk (installs over an earlier Aircraft Crash Lab).
 - Windows: CrashLab-Windows.zip, unzip and run CrashLab.exe (unsigned: More info > Run anyway).
 The .pck files and manifest.json are for the launcher."
-ID="$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f name="Aircraft Crash Lab v$VERSION" \
+ID="$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f target_commitish="$HEAD_SHA" \
+      -f name="Aircraft Crash Lab v$VERSION" \
       -f body="$BODY" -F draft=true --jq .id)" || { echo "PUBLISH FAIL: could not create the release"; exit 1; }
 for f in "${FILES[@]}"; do
   name="$(basename "$f")"

@@ -32,7 +32,7 @@ All commands run from `crash-lab/` (the Godot project root).
 | `tools/export_packs.sh ["notes"]` | Exports the game as resource packs (`build/packs/crash-lab-<android\|windows\|linux>.pck`, platforms from `PACK_PLATFORMS`) plus `manifest.json`. |
 | `tools/build_launcher.sh [android] [windows] [linux]` | Exports the launcher (`../launcher/`): `launcher/build/CrashLab.apk` (same package and key as the old app, so it installs over it), `CrashLab-Windows.zip`, a Linux build for tests. Each carries the current game pack for its platform (`BUNDLE`, default "android windows"; run `export_packs.sh` first), so a fresh install plays at once, offline too. |
 | `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
-| `tools/publish_release.sh "<what's new>"` | Exports packs and launcher, scans every file for keys, and publishes a GitHub release on the public releases repo (`RELEASES_REPO`, default `olimariansigma/crash-lab-releases`). Commit first: the build number is the commit count. |
+| `tools/publish_release.sh "<notes>"` | Exports packs and launcher, scans every file for keys, and publishes a GitHub release of this (public) repo, `olimariansigma/Realistic-Plane-Crash` (`RELEASES_REPO` overrides), tagged at the current commit. Commit and push first: the build number is the commit count. |
 | `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
 | `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|lake\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `lake` starts it a few metres above the lake, ditching. |
 
@@ -63,18 +63,21 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
-**The user wants a new build after every finished task.** Once the public
-releases repo exists, run `tools/publish_release.sh "<what's new>"` (commit
-first): the launcher on their phone and PC picks the build up by itself. Send
-`launcher/build/CrashLab.apk` and `CrashLab-Windows.zip` only when the
-launcher itself changed. Until the repo exists, send the launcher builds
-(they carry the current game) and say the release could not be published. A change to `project.godot`
+**The user wants a new build after every finished task:** commit, push, and
+run `tools/publish_release.sh "<notes>"`; the launcher on their phone and PC
+picks the build up by itself. Send `launcher/build/CrashLab.apk` and
+`CrashLab-Windows.zip` only when the launcher itself changed (launcher 1
+looked at a `crash-lab-releases` repo that was never created; launcher 2
+reads this repo's releases). A change to `project.godot`
 (engine settings, autoloads excepted) or the engine needs a new launcher:
 bump `LAUNCHER_VERSION` in `launcher/launcher.gd` and `LAUNCHER_MIN` in
 `tools/launcher_project.py`, so old launchers say "get the new launcher".
-**Never publish a key:** `keystore/` is excluded from every export, and
-`publish_release.sh` refuses files that contain anything key-like. The source
-repo stays private (its history holds the signing keystore).
+**Never publish a key in a build:** `keystore/` is excluded from every
+export, and `publish_release.sh` refuses files that contain anything
+key-like. Note: this repo is public, so `keystore/debug.keystore` (the
+Android signing key, committed so every machine signs alike) is public too.
+The user was told and chose to keep it; anyone could sign an APK that
+installs over theirs.
 
 ## Layout
 
@@ -465,8 +468,8 @@ exported (`res://bundled/`), installed on first start or when newer than the
 downloaded one, so it never starts empty. Engine-level settings come from the launcher's own `project.godot`,
 generated from the game's by `tools/launcher_project.py`; the manifest's
 `launcher_min` and `engine` reject an incompatible launcher with a "get the new
-launcher" button. Releases live on a separate public repo, so downloads need
-no token and the private source repo (and its keystore) never ships.
+launcher" button. Releases are this public repo's GitHub releases, so
+downloads need no token.
 The Android launcher uses the game's package name, signing key and a higher
 versionCode, so it installs over the old app without uninstalling.
 
@@ -707,8 +710,9 @@ No Android device or emulator is attached to the build machine, so:
 - The Windows build has never been started on Windows (the Linux export of
   the same launcher passes `tools/launcher_test.sh`). It is unsigned, so
   SmartScreen asks once ("More info", "Run anyway").
-- The launcher has only downloaded from a local test server, not from
-  GitHub, until the public releases repo exists.
+- Downloads from GitHub releases are checked from this machine with curl
+  (the same URLs the launcher reads); the launcher's own download from
+  GitHub is confirmed only by the user's device.
 - The replay is tested for playing, seeking, covering the final crash and
   restoring the wreck; it has been looked at in software-rendered stills, not
   watched in motion.

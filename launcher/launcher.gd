@@ -2,7 +2,8 @@ extends Control
 ## Aircraft Crash Lab launcher.
 ##
 ## The installed app is this launcher plus the Godot engine. The game itself is
-## a resource pack (.pck, a few MB) published on the public releases repo. On
+## a resource pack (.pck, a few MB) published as a GitHub release of the
+## public game repo (no key is needed to download it). On
 ## every start the launcher reads the latest release's manifest.json, downloads
 ## the pack for this platform when there is a newer build, checks its size and
 ## SHA-256, and keeps it in user://game/. PLAY loads the pack into res://,
@@ -25,9 +26,10 @@ extends Control
 ## "LAUNCHER: <state>" line per state change for that test to read.
 
 ## Bump for every launcher release; Android versionCode is this + 1.
-const LAUNCHER_VERSION := 1
+const LAUNCHER_VERSION := 2
 ## Where releases are published (public: no key is needed to download).
-const RELEASES_URL := "https://github.com/olimariansigma/crash-lab-releases/releases"
+## Launcher 1 looked at a crash-lab-releases repo that was never created.
+const RELEASES_URL := "https://github.com/olimariansigma/Realistic-Plane-Crash/releases"
 const GAME_DIR := "user://game/"
 const PACK_PATH := "user://game/crash-lab.pck"
 const PART_PATH := "user://game/download.part"
@@ -109,6 +111,9 @@ func _on_request_completed(result: int, code: int, _headers: PackedStringArray, 
 	_fetch = Fetch.NONE
 	var ok := result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300
 	if fetch == Fetch.MANIFEST:
+		if result == HTTPRequest.RESULT_SUCCESS and code == 404:
+			_no_release()
+			return
 		if not ok:
 			_offline("No connection to the update server (%s)." % _describe(result, code))
 			return
@@ -241,6 +246,14 @@ func _offline(message: String) -> void:
 		_set_state(State.OFFLINE, "Offline: playing v%s" % _installed.get("version", "?"), message)
 	else:
 		_set_state(State.NO_GAME, message, "The game is downloaded the first time you start with a connection.")
+
+
+## The server answered but has no release yet: not the same as offline.
+func _no_release() -> void:
+	if _has_game():
+		_set_state(State.READY, "v%s - no newer version published yet" % _installed.get("version", "?"), "")
+	else:
+		_set_state(State.NO_GAME, "No game has been published yet.", "Check again later.")
 
 
 func _has_game() -> bool:

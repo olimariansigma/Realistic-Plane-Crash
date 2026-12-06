@@ -7,6 +7,7 @@
 #   5. server gone: offline, the installed pack still plays
 #   6. a build that needs a newer launcher: says so, keeps the installed game
 #   7. a launcher with the game bundled, fresh install, offline: installs and plays it
+#   8. a server with no release yet (404): says so, not "offline", game still playable
 # Uses the exported Linux launcher (tools/build_launcher.sh linux) and the Linux
 # game pack (tools/export_packs.sh). User data goes to a temporary XDG_DATA_HOME.
 set -uo pipefail
@@ -87,5 +88,13 @@ env CRASHLAB_RELEASES_URL="$URL" CRASHLAB_LAUNCHER_AUTOPLAY=1 timeout 60 "$BIN" 
 grep -q "installed the bundled game" "$WORK/log" || fail "7: bundled game not installed"
 grep -q "LAUNCHER: STARTING" "$WORK/log" || fail "7: did not start the bundled game"
 grep -qE "^(SCRIPT ERROR|ERROR)" "$WORK/log" && fail "7: errors starting the bundled game"
+# 8. Nothing published: the server answers 404.
+mkdir -p "$WORK/empty"
+(cd "$WORK/empty" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) & SRV=$!
+for _ in $(seq 50); do curl -s "http://127.0.0.1:$PORT/" >/dev/null && break; sleep 0.1; done
+run 480 || true
+grep -q "no newer version published yet" "$WORK/log" || fail "8: a 404 was not reported as nothing published"
+grep -q "LAUNCHER: OFFLINE" "$WORK/log" && fail "8: a 404 was reported as offline"
+kill "$SRV"; SRV=""
 build "$PROJECT_DIR/tools/build_launcher.sh" linux >/dev/null || fail "7: rebuilding the plain launcher"
-echo "LAUNCHER TEST PASS: first install + full playthrough, up to date, corrupt pack rejected, update, offline play, launcher too old, bundled game offline"
+echo "LAUNCHER TEST PASS: first install + full playthrough, up to date, corrupt pack rejected, update, offline play, launcher too old, bundled game offline, nothing published yet"
