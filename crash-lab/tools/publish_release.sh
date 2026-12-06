@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
-# Publishes a build as a GitHub release of the public game repo, where the
-# launcher finds it (launcher.gd RELEASES_URL).
-#   tools/publish_release.sh "<what's new>"
+# Publishes a build to the "releases" branch of the public game repo, where the
+# launcher finds it (launcher.gd UPDATES_URL, served by raw.githubusercontent.com):
+#   tools/publish_release.sh "<notes>"
 # Exports the Android and Windows game packs + manifest.json and the launcher
-# (APK and Windows zip, so "latest" always carries a launcher to install), scans
-# them for anything that looks like a key, then creates a GitHub release: as a
-# draft first, published (and marked latest) only once every file is uploaded,
-# so the launcher never sees a half-finished release.
-# Env: RELEASES_REPO (default olimariansigma/Realistic-Plane-Crash). The release's tag
-# points at the current commit, which must be pushed.
+# (APK and Windows zip), scans them for anything that looks like a key, then
+# commits to the branch and pushes:
+#   manifest.json                      what the launcher reads
+#   crash-lab-<platform>-b<build>.pck  named by build, so a CDN copy cached
+#                                      before this publish never passes for it
+#   launcher/CrashLab.apk, launcher/CrashLab-Windows.zip   installers, replaced
+#                                      only when LAUNCHER_VERSION changed
+# Packs of earlier builds leave the branch's tip (they stay in its history).
+# (GitHub releases cannot be created from Claude's cloud sessions: this needs
+# only a git push.)
+# Env: RELEASES_BRANCH (default releases); COMMIT_TRAILER, extra lines for the
+# branch commit's message.
 set -uo pipefail
 source "$(dirname "$0")/_env.sh"
-REPO="${RELEASES_REPO:-olimariansigma/Realistic-Plane-Crash}"
-HEAD_SHA="$(git -C "$PROJECT_DIR" rev-parse HEAD)"
-[ -n "$(git -C "$PROJECT_DIR" branch -r --contains "$HEAD_SHA" 2>/dev/null)" ] \
-  || { echo "PUBLISH FAIL: push the current commit first (the release tag points at it)"; exit 1; }
+BRANCH="${RELEASES_BRANCH:-releases}"
+RAW="https://raw.githubusercontent.com/olimariansigma/Realistic-Plane-Crash"
+NOTES="${1:?usage: publish_release.sh \"<notes>\"}"
 [ -z "$(git -C "$PROJECT_DIR" status --porcelain)" ] \
   || { echo "PUBLISH FAIL: commit your changes first (the build number is the commit count)"; exit 1; }
-NOTES="${1:?usage: publish_release.sh \"<notes>\"}"
 L="$(cd "$PROJECT_DIR/../launcher" && pwd)"
 P="$PROJECT_DIR/build/packs"
 PACK_PLATFORMS="android windows" "$PROJECT_DIR/tools/export_packs.sh" "$NOTES" || exit 1
@@ -32,34 +36,69 @@ for f in "${FILES[@]}"; do
   fi
 done
 
-TAG="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['tag'])" "$P/manifest.json")"
-VERSION="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$P/manifest.json")"
-if gh api "repos/$REPO/releases/tags/$TAG" >/dev/null 2>&1; then
-  echo "PUBLISH FAIL: $TAG is already released (commit first: the build number is the commit count)"; exit 1
+field() { python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2], 0))" "$1" "$2"; }
+TAG="$(field "$P/manifest.json" tag)"
+BUILD="$(field "$P/manifest.json" build)"
+W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+git -C "$W" init -q
+git -C "$W" remote add origin "$(git -C "$PROJECT_DIR" remote get-url origin)"
+if git -C "$W" fetch -q --depth 1 origin "$BRANCH" 2>/dev/null; then
+  git -C "$W" checkout -q -b "$BRANCH" FETCH_HEAD
+  if [ "$(field "$W/manifest.json" build)" -ge "$BUILD" ]; then
+    echo "PUBLISH FAIL: build $BUILD is not newer than the published one (commit first)"; exit 1
+  fi
+else
+  git -C "$W" checkout -q --orphan "$BRANCH"
 fi
-BODY="$NOTES
+OLD_LAUNCHER=0
+[ -f "$W/manifest.json" ] && OLD_LAUNCHER="$(field "$W/manifest.json" launcher_latest)"
 
----
-Install once, then the launcher updates the game by itself:
-- Android: CrashLab.apk (installs over an earlier Aircraft Crash Lab).
-- Windows: CrashLab-Windows.zip, unzip and run CrashLab.exe (unsigned: More info > Run anyway).
-The .pck files and manifest.json are for the launcher."
-ID="$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f target_commitish="$HEAD_SHA" \
-      -f name="Aircraft Crash Lab v$VERSION" \
-      -f body="$BODY" -F draft=true --jq .id)" || { echo "PUBLISH FAIL: could not create the release"; exit 1; }
-for f in "${FILES[@]}"; do
-  name="$(basename "$f")"
-  ok=0
-  for attempt in 1 2 3 4; do
-    if gh api -X POST "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=$name" \
-         -H "Content-Type: application/octet-stream" --input "$f" --jq .name >/dev/null; then ok=1; break; fi
-    sleep $((2 ** attempt))
-  done
-  [ "$ok" = 1 ] || { echo "PUBLISH FAIL: upload of $name (release $TAG left as a draft)"; exit 1; }
+rm -f "$W"/crash-lab-*.pck
+for p in android windows; do cp "$P/crash-lab-$p.pck" "$W/crash-lab-$p-b$BUILD.pck"; done
+python3 - "$P/manifest.json" "$W/manifest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+for p, pack in m["packs"].items():
+    pack["file"] = "crash-lab-%s-b%d.pck" % (p, m["build"])
+m["launcher_files"] = {"android": "launcher/CrashLab.apk", "windows": "launcher/CrashLab-Windows.zip"}
+json.dump(m, open(sys.argv[2], "w"), indent="\t")
+PY
+NEW_LAUNCHER="$(field "$W/manifest.json" launcher_latest)"
+if [ ! -f "$W/launcher/CrashLab.apk" ] || [ "$NEW_LAUNCHER" != "$OLD_LAUNCHER" ]; then
+  mkdir -p "$W/launcher"
+  cp "$L/build/CrashLab.apk" "$L/build/CrashLab-Windows.zip" "$W/launcher/"
+fi
+cat > "$W/README.md" <<EOF
+# Aircraft Crash Lab: published builds
+
+The launcher reads \`manifest.json\` here and downloads the game pack it names.
+
+To install the launcher (once; it updates the game by itself after that):
+
+- Android: [launcher/CrashLab.apk](launcher/CrashLab.apk) (installs over an earlier Aircraft Crash Lab)
+- Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
+  (unsigned: "More info", then "Run anyway")
+
+Latest: $TAG. $NOTES
+EOF
+git -C "$W" add -A
+git -C "$W" commit -q -m "Publish $TAG" -m "$NOTES" ${COMMIT_TRAILER:+-m "$COMMIT_TRAILER"} \
+  || { echo "PUBLISH FAIL: commit"; exit 1; }
+ok=0
+for attempt in 1 2 3 4; do
+  if git -C "$W" push -q origin "$BRANCH" 2>"$W/.push.log"; then ok=1; break; fi
+  sleep $((2 ** attempt))
 done
-gh api -X PATCH "repos/$REPO/releases/$ID" -F draft=false -f make_latest=true --jq .html_url \
-  || { echo "PUBLISH FAIL: could not publish the draft"; exit 1; }
-# The launcher reads this exact URL: check it answers without a login.
-curl -fsSL "https://github.com/$REPO/releases/latest/download/manifest.json" | grep -q "\"$TAG\"" \
-  || { echo "PUBLISH FAIL: the public manifest URL does not serve $TAG (is the repo public?)"; exit 1; }
-echo "PUBLISH PASS: $TAG"
+[ "$ok" = 1 ] || { echo "PUBLISH FAIL: push to $BRANCH"; cat "$W/.push.log"; exit 1; }
+# The files must be served without a login (pinned to the commit: the branch
+# URL can lag a few minutes behind the CDN).
+SHA="$(git -C "$W" rev-parse HEAD)"
+for _ in $(seq 20); do
+  curl -fsSL "$RAW/$SHA/manifest.json" 2>/dev/null | grep -q "\"$TAG\"" && break
+  sleep 3
+done
+curl -fsSL "$RAW/$SHA/manifest.json" | grep -q "\"$TAG\"" \
+  || { echo "PUBLISH FAIL: $RAW/$SHA/manifest.json does not serve $TAG (is the repo public?)"; exit 1; }
+curl -fsSI "$RAW/$SHA/crash-lab-android-b$BUILD.pck" >/dev/null \
+  || { echo "PUBLISH FAIL: the Android pack is not downloadable"; exit 1; }
+echo "PUBLISH PASS: $TAG on branch $BRANCH ($SHA)"

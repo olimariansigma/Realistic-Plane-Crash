@@ -2,9 +2,9 @@ extends Control
 ## Aircraft Crash Lab launcher.
 ##
 ## The installed app is this launcher plus the Godot engine. The game itself is
-## a resource pack (.pck, a few MB) published as a GitHub release of the
-## public game repo (no key is needed to download it). On
-## every start the launcher reads the latest release's manifest.json, downloads
+## a resource pack (.pck, a few MB) published on the "releases" branch of the
+## public game repo, served raw (no key is needed to download it). On every
+## start the launcher reads that branch's manifest.json, downloads
 ## the pack for this platform when there is a newer build, checks its size and
 ## SHA-256, and keeps it in user://game/. PLAY loads the pack into res://,
 ## creates the game's autoloads (listed in the manifest) and switches to its
@@ -21,15 +21,18 @@ extends Control
 ## replace it as usual.
 ##
 ## Test hooks (environment): CRASHLAB_RELEASES_URL serves manifest.json and the
-## packs from another base URL (the local launcher test); CRASHLAB_LAUNCHER_AUTOPLAY
+## packs from another base URL instead (the local launcher test); CRASHLAB_LAUNCHER_AUTOPLAY
 ## presses PLAY as soon as a game is ready. The launcher prints one
 ## "LAUNCHER: <state>" line per state change for that test to read.
 
 ## Bump for every launcher release; Android versionCode is this + 1.
 const LAUNCHER_VERSION := 2
-## Where releases are published (public: no key is needed to download).
+## Where updates are published (tools/publish_release.sh): manifest.json and
+## the packs it names at the top, launcher installers under launcher/.
 ## Launcher 1 looked at a crash-lab-releases repo that was never created.
-const RELEASES_URL := "https://github.com/olimariansigma/Realistic-Plane-Crash/releases"
+const UPDATES_URL := "https://raw.githubusercontent.com/olimariansigma/Realistic-Plane-Crash/releases/"
+## Opened by GET NEW LAUNCHER when the manifest names no installer.
+const LAUNCHER_PAGE := "https://github.com/olimariansigma/Realistic-Plane-Crash/tree/releases/launcher"
 const GAME_DIR := "user://game/"
 const PACK_PATH := "user://game/crash-lab.pck"
 const PART_PATH := "user://game/download.part"
@@ -56,7 +59,7 @@ var _http: HTTPRequest
 var _manifest: Dictionary = {}
 var _installed: Dictionary = {}
 var _platform: String = ""
-var _base_override: String = ""
+var _base: String = UPDATES_URL
 var _autoplay: bool = false
 var _need_launcher: bool = false
 var _newer_launcher: bool = false
@@ -75,9 +78,9 @@ var _footer: Label
 
 func _ready() -> void:
 	_platform = OS.get_name().to_lower()
-	_base_override = OS.get_environment("CRASHLAB_RELEASES_URL")
-	if not _base_override.is_empty() and not _base_override.ends_with("/"):
-		_base_override += "/"
+	var override := OS.get_environment("CRASHLAB_RELEASES_URL")
+	if not override.is_empty():
+		_base = override if override.ends_with("/") else override + "/"
 	_autoplay = OS.has_environment("CRASHLAB_LAUNCHER_AUTOPLAY")
 	DirAccess.make_dir_recursive_absolute(GAME_DIR)
 	_installed = _read_json(INSTALLED_PATH)
@@ -101,7 +104,8 @@ func _check() -> void:
 	_fetch = Fetch.MANIFEST
 	_http.download_file = ""
 	_http.timeout = MANIFEST_TIMEOUT
-	var url := (_base_override if not _base_override.is_empty() else RELEASES_URL + "/latest/download/") + "manifest.json"
+	# The query string asks the CDN for a fresh copy, not one cached minutes ago.
+	var url := _base + "manifest.json?t=%d" % int(Time.get_unix_time_from_system())
 	if _http.request(url) != OK:
 		_offline("Could not start the update check.")
 
@@ -156,11 +160,7 @@ func _on_manifest(manifest: Dictionary) -> void:
 func _download() -> void:
 	var pack: Dictionary = _manifest.packs[_platform]
 	var file := String(pack.get("file", ""))
-	var url := ""
-	if not _base_override.is_empty():
-		url = _base_override + file
-	else:
-		url = "%s/download/%s/%s" % [RELEASES_URL, String(_manifest.get("tag", "")).uri_encode(), file.uri_encode()]
+	var url := _base + file
 	DirAccess.remove_absolute(PART_PATH)
 	_fetch = Fetch.PACK
 	_http.download_file = PART_PATH
@@ -254,6 +254,14 @@ func _no_release() -> void:
 		_set_state(State.READY, "v%s - no newer version published yet" % _installed.get("version", "?"), "")
 	else:
 		_set_state(State.NO_GAME, "No game has been published yet.", "Check again later.")
+
+
+## The installer for this platform, straight from the update branch (a
+## browser downloads it), or the folder that holds them.
+func _open_new_launcher() -> void:
+	var files: Dictionary = _manifest.get("launcher_files", {})
+	var file := String(files.get(_platform, ""))
+	OS.shell_open(_base + file if not file.is_empty() else LAUNCHER_PAGE)
 
 
 func _has_game() -> bool:
@@ -412,7 +420,7 @@ func _build_ui() -> void:
 	_retry.pressed.connect(_check)
 	buttons.add_child(_retry)
 	_get_launcher = _button("GET NEW LAUNCHER", Color(0.2, 0.25, 0.32), 330.0)
-	_get_launcher.pressed.connect(func() -> void: OS.shell_open(RELEASES_URL + "/latest"))
+	_get_launcher.pressed.connect(_open_new_launcher)
 	buttons.add_child(_get_launcher)
 	_footer = _label("", 16, DIM)
 	col.add_child(_footer)
