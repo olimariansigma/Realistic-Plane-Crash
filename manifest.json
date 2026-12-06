@@ -1,0 +1,37 @@
+{
+	"format": 1,
+	"version": "0.1.2",
+	"build": 43,
+	"tag": "v0.1.2-b43",
+	"engine": "4.4.1",
+	"launcher_min": 1,
+	"launcher_latest": 2,
+	"notes": "Update test: same game as v0.1.1 (six new aircraft, real clouds with shadows, weather you can see, lake ripples, smoother edges, sharper desktop graphics), published to check that the launcher downloads updates by itself.",
+	"main_scene": "res://scenes/boot/boot.tscn",
+	"autoloads": [
+		[
+			"Settings",
+			"res://scripts/core/settings.gd"
+		],
+		[
+			"Game",
+			"res://scripts/core/game.gd"
+		]
+	],
+	"packs": {
+		"android": {
+			"file": "crash-lab-android-b43.pck",
+			"size": 3686080,
+			"sha256": "4cb23bb2c9aea6d7bd5cae9eea9692fc34fcebc629150da02965ffe205355747"
+		},
+		"windows": {
+			"file": "crash-lab-windows-b43.pck",
+			"size": 3686080,
+			"sha256": "44861442d8e4b6bf0ede6b41ead548c486f805b46c0f8b8035cec4217f4e4dd5"
+		}
+	},
+	"launcher_files": {
+		"android": "launcher/CrashLab.apk",
+		"windows": "launcher/CrashLab-Windows.zip"
+	}
+}
