@@ -92,9 +92,24 @@ func apply_quality() -> void:
 	# Render 3D at a target height, not the phone's native resolution: a
 	# 1440p screen at a fixed 0.85 scale shades ~4x the pixels the game was
 	# tuned for, and the phone heats up and throttles.
+	# A desktop GPU can afford more: full resolution from medium up on a
+	# 1080p screen, and FSR rather than a plain stretch when scaled.
+	var desktop := OS.has_feature("pc")
 	var height := float(DisplayServer.window_get_size().y)
-	var target: float = [540.0, 720.0, 900.0][clampi(quality, 0, 2)]
-	get_viewport().scaling_3d_scale = clampf(target / maxf(height, 1.0), 0.35, 1.0)
+	var targets := PackedFloat32Array([720.0, 1080.0, 1440.0] if desktop else [540.0, 720.0, 900.0])
+	var target: float = targets[clampi(quality, 0, 2)]
+	var vp := get_viewport()
+	vp.scaling_3d_scale = clampf(target / maxf(height, 1.0), 0.35, 1.0)
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if desktop and vp.scaling_3d_scale < 0.99 \
+			else Viewport.SCALING_3D_MODE_BILINEAR
+	# Multisampling smooths the wing and fuselage edges; tile-based phone
+	# GPUs resolve it on chip, so 2x is cheap at medium.
+	var msaa := Viewport.MSAA_DISABLED
+	if quality == 1:
+		msaa = Viewport.MSAA_2X
+	elif quality >= 2:
+		msaa = Viewport.MSAA_4X
+	vp.msaa_3d = msaa
 
 
 func _scan_aircraft() -> void:

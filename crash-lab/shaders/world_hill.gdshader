@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
+#include "res://shaders/clouds.gdshaderinc"
 // Mountain shading by height and slope: grass, forest, rock, scree, snow.
 
 varying vec3 wp;
@@ -49,5 +50,6 @@ void fragment() {
 	float snow_m = smoothstep(380.0, 410.0, h + (n1 - 0.5) * 60.0 - slope * 120.0);
 	col = mix(col, snow * (0.92 + 0.08 * n2), snow_m);
 	ALBEDO = col * 0.72;
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
 	ROUGHNESS = 1.0;
 }

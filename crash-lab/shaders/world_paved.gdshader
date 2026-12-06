@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
+#include "res://shaders/clouds.gdshaderinc"
 // Airport and road surfaces. COLOR.r*16 = kind, UV = (across, along) metres,
 // UV2 = (width, length) of the strip.
 // Kinds: 0 taxiway, 1 apron concrete, 2 road, 3 car park, 4 yellow paint,
@@ -70,5 +71,6 @@ void fragment() {
 		col = vec3(0.5, 0.45, 0.36) * (0.85 + 0.3 * vnoise(wp * 0.7));
 	}
 	ALBEDO = col;
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
 	ROUGHNESS = 0.92;
 }

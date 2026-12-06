@@ -4,7 +4,8 @@ extends Node3D
 ## hangars), a city to the right of the departure path, farmland and forests,
 ## a lake and a mountain ridge to the west. Built in code so the APK carries no
 ## level data: static colliders only, everything drawn by a few shader-driven
-## meshes and MultiMeshes (about a dozen draw calls), nothing runs per frame.
+## meshes and MultiMeshes (about a dozen draw calls). Per frame it only
+## shows the cloud planes the camera can see (see _process).
 
 const LAYER_WORLD := 1
 const RUNWAY_LENGTH := 3400.0
@@ -20,8 +21,22 @@ static func is_paved(pos: Vector3) -> bool:
 	return absf(pos.x - RUNWAY_START.x) < RUNWAY_WIDTH * 0.5 \
 			and pos.z < RUNWAY_START.z + 100.0 and pos.z > far_end
 
+## Cloud deck: base and top heights (m), and the ray-march steps per
+## quality tier (see clouds.gdshader).
+const CLOUD_BASE := 1500.0
+const CLOUD_TOP := 1900.0
+const CLOUD_STEPS: Array[int] = [4, 8, 16]
+## Cloud cover by wind preset (Weather.PRESET_NAMES): fair-weather cumulus
+## when calm, close to overcast in a storm.
+const CLOUD_COVER: Array[float] = [0.2, 0.28, 0.4, 0.6, 0.95]
+
 var sun: DirectionalLight3D
 var environment: Environment
+var cloud_texture: NoiseTexture2D
+
+var _cloud_sheets: Array[MeshInstance3D] = []
+var _cloud_cover := 0.2
+var _cloud_drift := Vector2.ZERO
 
 var _colliders: WorldColliders
 var _forests: Array[Vector4] = []
@@ -33,6 +48,7 @@ func _ready() -> void:
 	phys.bounce = 0.0
 	_colliders = WorldColliders.new(self, phys)
 	_build_sky()
+	_build_clouds()
 	var trees := WorldTrees.new()
 	var boxes := WorldBoxes.new()
 	_plan_forests()
@@ -66,7 +82,59 @@ func apply_quality(quality: int) -> void:
 	environment.fog_enabled = true
 	# Glow is a full-screen multi-pass effect: high quality only.
 	environment.glow_enabled = quality >= 2
-	environment.ssao_enabled = false
+	# Ambient occlusion grounds the aircraft, buildings and trees, but the
+	# mobile renderer has none: desktop (Forward+) at high quality only.
+	var forward_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	environment.ssao_enabled = forward_plus and quality >= 2
+	environment.ssao_radius = 2.5
+	environment.ssao_intensity = 1.6
+	environment.ssao_power = 1.3
+	environment.ssao_detail = 0.5
+	for mi: MeshInstance3D in _cloud_sheets:
+		(mi.material_override as ShaderMaterial).set_shader_parameter(&"steps",
+				CLOUD_STEPS[clampi(quality, 0, 2)])
+
+
+## Clouds and haze follow the wind preset (Weather.PRESET_NAMES, 0 calm ..
+## 4 storm): more cloud, a darker deck and thicker haze as it strengthens.
+## `wind` is the mean wind vector; the deck drifts with the wind aloft.
+func set_weather(preset: int, wind: Vector3) -> void:
+	var p := clampi(preset, 0, CLOUD_COVER.size() - 1)
+	_cloud_cover = CLOUD_COVER[p]
+	# The wind at the cloud base, from the 1/7 power law up to 600 m.
+	_cloud_drift = Vector2(wind.x, wind.z) * pow(60.0, 1.0 / 7.0)
+	var gloom := float(p) / 4.0
+	environment.fog_density = lerpf(0.00006, 0.00016, gloom * gloom)
+	environment.fog_light_color = Color(0.68, 0.76, 0.86).lerp(Color(0.6, 0.64, 0.7), gloom)
+	var g2 := gloom * gloom
+	sun.light_energy = lerpf(1.25, 0.75, g2)
+	(environment.sky.sky_material as PhysicalSkyMaterial).energy_multiplier = lerpf(2.2, 1.2, g2)
+	for mi: MeshInstance3D in _cloud_sheets:
+		var mat := mi.material_override as ShaderMaterial
+		mat.set_shader_parameter(&"shade_dark", Color(0.56, 0.6, 0.68).lerp(Color(0.3, 0.32, 0.37), g2))
+		mat.set_shader_parameter(&"shade_lit", Color(1.0, 0.98, 0.95).lerp(Color(0.72, 0.74, 0.78), g2))
+		mat.set_shader_parameter(&"extinction", lerpf(0.009, 0.02, g2))
+	_apply_cloud_globals()
+
+
+## The ray march draws from the base plane when the camera is below the
+## deck and from the top plane above it; the other plane would only discard.
+## Inside the deck both draw, on opposite halves of the view.
+func _process(_delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or _cloud_sheets.size() < 2:
+		return
+	var y := cam.global_position.y
+	_cloud_sheets[0].visible = y < CLOUD_TOP
+	_cloud_sheets[1].visible = y > CLOUD_BASE
+
+
+func _apply_cloud_globals() -> void:
+	RenderingServer.global_shader_parameter_set(&"cloud_params",
+			Vector4(_cloud_drift.x, _cloud_drift.y, _cloud_cover, CLOUD_BASE))
+	var to_sun := sun.global_transform.basis.z.normalized() if sun.is_inside_tree() \
+			else Basis.from_euler(sun.rotation).z.normalized()
+	RenderingServer.global_shader_parameter_set(&"cloud_sun", Vector4(to_sun.x, to_sun.y, to_sun.z, 0.38))
 
 
 func _build_sky() -> void:
@@ -114,6 +182,44 @@ func _build_sky() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 180.0
 	add_child(sun)
+
+
+## The cumulus deck: two planes over the whole map, at its base and its top,
+## between which clouds.gdshader ray-marches, all from one tiling noise
+## texture that the ground shaders also read for the clouds' shadows.
+func _build_clouds() -> void:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.seed = 1907
+	noise.frequency = 0.008
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = 5
+	noise.fractal_gain = 0.5
+	cloud_texture = NoiseTexture2D.new()
+	cloud_texture.width = 512
+	cloud_texture.height = 512
+	cloud_texture.seamless = true
+	cloud_texture.seamless_blend_skirt = 0.15
+	cloud_texture.generate_mipmaps = true
+	cloud_texture.noise = noise
+	RenderingServer.global_shader_parameter_set(&"cloud_map", cloud_texture)
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(80000.0, 80000.0)
+	var shader := load("res://shaders/clouds.gdshader") as Shader
+	for top: bool in [false, true]:
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		mat.set_shader_parameter(&"deck_top", CLOUD_TOP)
+		mat.set_shader_parameter(&"is_top", top)
+		var mi := MeshInstance3D.new()
+		mi.name = "CloudTop" if top else "CloudBase"
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position.y = CLOUD_TOP if top else CLOUD_BASE
+		add_child(mi)
+		_cloud_sheets.append(mi)
+	_apply_cloud_globals()
 
 
 ## Forest clusters (x, z, radius, floor strength); the ground shader darkens

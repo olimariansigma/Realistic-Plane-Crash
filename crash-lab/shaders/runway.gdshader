@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
+#include "res://shaders/clouds.gdshaderinc"
 // Asphalt with painted markings, computed from UV in metres (UV.x across,
 // UV.y along). The threshold at v = size.y is the START end (aircraft face -Z);
 // numbers read upright from either approach.
@@ -83,5 +84,6 @@ void fragment() {
 	float rub = vnoise(vec2(m.x * 0.8, m.y * 0.05)) * rub_z * (1.0 - smoothstep(6.0, 13.0, abs(across)));
 	col *= 1.0 - 0.45 * smoothstep(0.35, 0.8, rub);
 	ALBEDO = mix(col, vec3(0.86, 0.86, 0.82) * (0.92 + 0.08 * n2), paint);
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
 	ROUGHNESS = 0.9;
 }

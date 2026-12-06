@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back;
+#include "res://shaders/clouds.gdshaderinc"
 // Procedural facades for unit boxes drawn through one MultiMesh. Per instance:
 // COLOR = base (wall) colour, INSTANCE_CUSTOM = (style, seed, roof type, band flag).
 // Styles: 0 glass curtain wall, 1 concrete with punched windows, 2 brick,
@@ -171,6 +172,7 @@ void fragment() {
 		}
 	}
 	ALBEDO = col;
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
 	ROUGHNESS = rough;
 	SPECULAR = spec;
 	EMISSION = emis;

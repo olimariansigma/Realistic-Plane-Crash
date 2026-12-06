@@ -51,6 +51,7 @@ func _ready() -> void:
 	aircraft.auto_trim = _settings.auto_trim
 	aircraft.weather.configure(_settings.wind_strength, _settings.wind_direction,
 			int(Time.get_ticks_usec() % 100000) + 1)
+	world.set_weather(aircraft.weather.preset, aircraft.weather.direction * aircraft.weather.speed)
 	_spawn(_game.start_mode)
 
 	director = CrashDirector.new()

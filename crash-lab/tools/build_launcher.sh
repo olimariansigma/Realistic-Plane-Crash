@@ -6,6 +6,10 @@
 #   linux    linux/crash-lab-launcher.x86_64   for tools/launcher_test.sh
 # Usage: tools/build_launcher.sh [android] [windows] [linux]   (default: all)
 # Release templates; the Android versionCode is LAUNCHER_VERSION + 1.
+# Each launcher carries the current game build for its platform
+# (launcher/bundled/, from tools/export_packs.sh: run that first), so it plays
+# straight after install. BUNDLE lists the platforms that get one (default
+# "android windows"; the Linux test build starts empty unless BUNDLE says so).
 set -uo pipefail
 source "$(dirname "$0")/_env.sh"
 L="$(cd "$PROJECT_DIR/../launcher" && pwd)"
@@ -19,8 +23,24 @@ export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$KEYSTORE"
 export GODOT_ANDROID_KEYSTORE_RELEASE_USER="androiddebugkey"
 export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="android"
 SDK="${ANDROID_HOME:-$HOME/android-sdk}"
-LOG="$(mktemp)"; trap 'rm -f "$LOG"' EXIT
+BUNDLE="${BUNDLE-android windows}"
+PACKS="$PROJECT_DIR/build/packs"
+LOG="$(mktemp)"; trap 'rm -f "$LOG"; rm -rf "$L/bundled"' EXIT
 for t in $TARGETS; do
+  rm -rf "$L/bundled"
+  if [[ " $BUNDLE " == *" $t "* ]]; then
+    # The pack must be the one the manifest describes, or the launcher refuses it.
+    python3 - "$PACKS/manifest.json" "$PACKS/crash-lab-$t.pck" "$t" <<'PY' || { echo "LAUNCHER FAIL: no current $t pack to bundle (run tools/export_packs.sh)"; exit 1; }
+import hashlib, json, sys
+m = json.load(open(sys.argv[1])); p = m["packs"][sys.argv[3]]
+h = hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest()
+sys.exit(0 if h == p["sha256"].lower() else 1)
+PY
+    mkdir -p "$L/bundled"
+    cp "$PACKS/crash-lab-$t.pck" "$L/bundled/game.pck"
+    cp "$PACKS/manifest.json" "$L/bundled/manifest.json"
+    "$GODOT" --headless --path "$L" --import >/dev/null 2>&1
+  fi
   case "$t" in
     android) preset="Android"; out="$L/build/CrashLab.apk" ;;
     windows) preset="Windows"; out="$L/build/windows/CrashLab.exe" ;;

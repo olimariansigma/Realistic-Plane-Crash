@@ -40,7 +40,7 @@ common/physics_interpolation=true
 
 [rendering]
 
-renderer/rendering_method="mobile"
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
 occlusion_culling/use_occlusion_culling=true
@@ -54,6 +54,18 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=2
 cutaway_amount={
 "type": "float",
 "value": 0.0
+}
+cloud_map={
+"type": "sampler2D",
+"value": ""
+}
+cloud_params={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1500)
+}
+cloud_sun={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
 }
 
 [layer_names]

@@ -14,6 +14,11 @@ extends Control
 ## Offline, the last downloaded pack still plays. A download goes to a .part
 ## file and only replaces the installed pack once it has been verified.
 ##
+## The launcher also carries a game build of its own (res://bundled/, put
+## there by tools/build_launcher.sh): a fresh install plays at once, even
+## offline and before any release has been published, and later downloads
+## replace it as usual.
+##
 ## Test hooks (environment): CRASHLAB_RELEASES_URL serves manifest.json and the
 ## packs from another base URL (the local launcher test); CRASHLAB_LAUNCHER_AUTOPLAY
 ## presses PLAY as soon as a game is ready. The launcher prints one
@@ -27,6 +32,8 @@ const GAME_DIR := "user://game/"
 const PACK_PATH := "user://game/crash-lab.pck"
 const PART_PATH := "user://game/download.part"
 const INSTALLED_PATH := "user://game/installed.json"
+const BUNDLED_PACK := "res://bundled/game.pck"
+const BUNDLED_MANIFEST := "res://bundled/manifest.json"
 const MANIFEST_TIMEOUT := 15.0
 ## A download that receives nothing for this long is abandoned.
 const STALL_TIMEOUT := 30.0
@@ -74,6 +81,7 @@ func _ready() -> void:
 	_installed = _read_json(INSTALLED_PATH)
 	if not FileAccess.file_exists(PACK_PATH):
 		_installed = {}
+	_install_bundled()
 	_build_ui()
 	_http = HTTPRequest.new()
 	_http.max_redirects = 8
@@ -179,13 +187,46 @@ func _on_pack_downloaded() -> void:
 	if DirAccess.rename_absolute(PART_PATH, PACK_PATH) != OK:
 		_fail_download("Could not save the game files.")
 		return
-	_installed = _manifest.duplicate(true)
+	_write_installed(_manifest)
+	_set_state(State.READY, "Updated to v%s" % _installed.get("version", "?"), "")
+
+
+func _write_installed(manifest: Dictionary) -> void:
+	_installed = manifest.duplicate(true)
 	_installed.erase("packs")
 	var out := FileAccess.open(INSTALLED_PATH, FileAccess.WRITE)
 	if out != null:
 		out.store_string(JSON.stringify(_installed, "\t"))
 		out.close()
-	_set_state(State.READY, "Updated to v%s" % _installed.get("version", "?"), "")
+
+
+## Installs the build shipped inside the launcher when no game is installed
+## or the shipped one is newer, checked against its manifest like a download.
+func _install_bundled() -> void:
+	if not FileAccess.file_exists(BUNDLED_MANIFEST):
+		return
+	var manifest := _read_json(BUNDLED_MANIFEST)
+	var pack: Dictionary = (manifest.get("packs", {}) as Dictionary).get(_platform, {})
+	if pack.is_empty() or (_has_game() and int(_installed.get("build", -1)) >= int(manifest.get("build", 0))):
+		return
+	var src := FileAccess.open(BUNDLED_PACK, FileAccess.READ)
+	var dst := FileAccess.open(PART_PATH, FileAccess.WRITE)
+	if src == null or dst == null:
+		print("LAUNCHER: the bundled game could not be read")
+		return
+	while src.get_position() < src.get_length():
+		dst.store_buffer(src.get_buffer(1 << 20))
+	src.close()
+	dst.close()
+	if FileAccess.get_sha256(PART_PATH) != String(pack.get("sha256", "")).to_lower():
+		DirAccess.remove_absolute(PART_PATH)
+		print("LAUNCHER: the bundled game is damaged")
+		return
+	DirAccess.remove_absolute(PACK_PATH)
+	if DirAccess.rename_absolute(PART_PATH, PACK_PATH) == OK:
+		_write_installed(manifest)
+		print("LAUNCHER: installed the bundled game v%s (build %d)" % [manifest.get("version", "?"),
+				int(manifest.get("build", 0))])
 
 
 func _fail_download(message: String) -> void:

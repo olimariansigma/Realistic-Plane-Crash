@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
+#include "res://shaders/clouds.gdshaderinc"
 // City ground: street grid, lane markings, crossings, pavements and lots.
 // block_map (one texel per block): R = lot type (0 grass, 1 concrete, 2 park).
 
@@ -89,5 +90,6 @@ void fragment() {
 	// fades into the grass colour instead of into transparency.
 	float edge_d = min(min(rel.x, span.x - rel.x), min(rel.y, span.y - rel.y));
 	ALBEDO = mix(vec3(0.3, 0.46, 0.18), col, smoothstep(0.0, 80.0, edge_d));
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
 	ROUGHNESS = 0.95;
 }

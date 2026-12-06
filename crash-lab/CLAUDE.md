@@ -1,11 +1,14 @@
 # Aircraft Crash Lab
 
-Android crash-physics sandbox: pick an aircraft in a hangar, fly it with a real
-force-based flight model, crash it, and read a per-seat survival report.
+Android and Windows crash-physics sandbox: pick an aircraft in a hangar, fly
+it with a real force-based flight model, crash it, and read a per-seat
+survival report.
 
-**Stack (fixed):** Godot 4.4.1, GDScript only, Jolt Physics, Mobile renderer,
-landscape, touch only. **Targets:** stable 60 FPS on mid-range Android
-(3-4 GB RAM), APK under 150 MB.
+**Stack (fixed):** Godot 4.4.1, GDScript only, Jolt Physics, Mobile renderer on
+Android and Forward+ on desktop, landscape; touch on Android, keyboard and
+mouse (or touch) on Windows. **Targets:** stable 60 FPS on mid-range Android
+(3-4 GB RAM), APK under 150 MB. Players install a small launcher once; it
+downloads each new game build as a resource pack (see Launcher and updates).
 
 ## Build commands
 
@@ -26,6 +29,11 @@ All commands run from `crash-lab/` (the Godot project root).
 | `godot --headless --path . -s res://tools/gen_atlas.gd` | Repaints `assets/atlas.png`. Keep its `.import` at VRAM compression, high quality, mipmaps on. |
 | `godot --headless --path . --fixed-fps 60 -s res://tools/bench.gd -- <id>` | Simulation frame-time benchmark: cruise, crash, wreck at rest. |
 | `CRASHLAB_LOADS=1 godot ... -s res://tests/smoke_flight.gd -- <id>` | Same test, plus every joint's peak load ratio (also prints seat detail in `smoke_crash.gd`). |
+| `tools/export_packs.sh ["notes"]` | Exports the game as resource packs (`build/packs/crash-lab-<android\|windows\|linux>.pck`, platforms from `PACK_PLATFORMS`) plus `manifest.json`. |
+| `tools/build_launcher.sh [android] [windows] [linux]` | Exports the launcher (`../launcher/`): `launcher/build/CrashLab.apk` (same package and key as the old app, so it installs over it), `CrashLab-Windows.zip`, a Linux build for tests. Each carries the current game pack for its platform (`BUNDLE`, default "android windows"; run `export_packs.sh` first), so a fresh install plays at once, offline too. |
+| `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
+| `tools/publish_release.sh "<what's new>"` | Exports packs and launcher, scans every file for keys, and publishes a GitHub release on the public releases repo (`RELEASES_REPO`, default `olimariansigma/crash-lab-releases`). Commit first: the build number is the commit count. |
+| `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
 | `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|lake\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `lake` starts it a few metres above the lake, ditching. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
@@ -47,12 +55,26 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
    hydrodynamic drag, slamming, flooding, drowning risk) with a Ditching start,
    wind/shear/turbulence presets in the hangar, bird-strike failures.
    Gates 1-3 green (debug APK 28 MB).
+10. **Launcher, Windows, more aircraft, graphics** - done: the updater
+   launcher (Android + Windows), a Windows build with keyboard and mouse
+   controls (F1 lists the keys), six more types (A321neo, A220-300, A340-600,
+   757-200, 767-300ER, E190), a ray-marched cumulus deck with cloud shadows,
+   weather-driven sky, lake ripples, MSAA, and Forward+ with SSAO on desktop.
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
-**The user wants the APK after every finished task:** run
-`tools/export_apk.sh debug` (after `tools/setup_toolchain.sh` on a fresh
-machine) and send `build/crash-lab-debug.apk` to them with the summary.
+**The user wants a new build after every finished task.** Once the public
+releases repo exists, run `tools/publish_release.sh "<what's new>"` (commit
+first): the launcher on their phone and PC picks the build up by itself. Send
+`launcher/build/CrashLab.apk` and `CrashLab-Windows.zip` only when the
+launcher itself changed. Until the repo exists, send the launcher builds
+(they carry the current game) and say the release could not be published. A change to `project.godot`
+(engine settings, autoloads excepted) or the engine needs a new launcher:
+bump `LAUNCHER_VERSION` in `launcher/launcher.gd` and `LAUNCHER_MIN` in
+`tools/launcher_project.py`, so old launchers say "get the new launcher".
+**Never publish a key:** `keystore/` is excluded from every export, and
+`publish_release.sh` refuses files that contain anything key-like. The source
+repo stays private (its history holds the signing keystore).
 
 ## Layout
 
@@ -411,6 +433,43 @@ built is marked *(planned)*.
   markings), so the whole world is about a dozen draw calls and adds nothing
   to the APK. The runway corridor is kept clear of obstacles.
 
+- **Sky and clouds** (`world.gd`, `shaders/clouds.gdshader[inc]`). A
+  physical sky, plus a cumulus deck between 1500 and 1900 m: two 80 km planes
+  (base and top) between which each pixel ray-marches 4 / 8 / 16 steps by
+  quality through one 512 px tiling noise texture (puffs at 5.3 km and a
+  23.7 km clear/cloudy pattern). A cloud fills the deck up to a dome over its
+  thick middle: flat dark bases, sunlit tops, a white-out inside. Only the
+  plane facing the camera is drawn. Every ground and building shader darkens
+  where a cloud stands between it and the sun (`cloud_shade`, shader globals
+  `cloud_map`, `cloud_params`, `cloud_sun`). The wind preset sets the cover
+  (calm 20 % .. storm 95 %), the drift, the haze and the light
+  (`World.set_weather`).
+- **Desktop** (`OS.has_feature("pc")`). Forward+ instead of Mobile (the
+  `.mobile` override keeps phones on Mobile), SSAO at high quality, MSAA 2x /
+  4x at medium / high on all platforms, render heights 720 / 1080 / 1440 with
+  FSR upscaling, high quality by default. Keys: `FlightHud._read_keys`
+  drives the same stick, rudder and throttle widgets as touch; F11 or
+  Alt+Enter toggles fullscreen.
+
+## Launcher and updates
+
+`../launcher/` is a separate Godot project with one script
+(`launcher.gd`): the installed app. On start it fetches
+`<releases>/latest/download/manifest.json`, downloads the pack for its
+platform when the build number is newer, checks size and SHA-256, and keeps
+it in `user://game/`. PLAY loads the pack (`ProjectSettings.load_resource_pack`,
+which also registers the game's class names), creates the autoloads listed in
+the manifest and changes to the game's main scene. Offline, the last pack
+plays. The launcher also ships with the game build current when it was
+exported (`res://bundled/`), installed on first start or when newer than the
+downloaded one, so it never starts empty. Engine-level settings come from the launcher's own `project.godot`,
+generated from the game's by `tools/launcher_project.py`; the manifest's
+`launcher_min` and `engine` reject an incompatible launcher with a "get the new
+launcher" button. Releases live on a separate public repo, so downloads need
+no token and the private source repo (and its keystore) never ships.
+The Android launcher uses the game's package name, signing key and a higher
+versionCode, so it installs over the old app without uninstalling.
+
 ## Performance
 
 Target is 60 FPS on a mid-range phone. What is in place, against the brief's
@@ -641,8 +700,15 @@ No Android device or emulator is attached to the build machine, so:
   desktop CPU with no renderer; draw-call and fill-rate cost (two-sided skin,
   ~100-140 skin pieces up close, smoke overdraw) need a real device.
 - Touch feel, safe-area fit and the gyro axis signs are untested.
-- Visuals were checked in software-rendered screenshots (lavapipe), which
-  use the same Mobile renderer but say nothing about speed.
+- Visuals were checked in software-rendered screenshots (lavapipe), in both
+  the Mobile and Forward+ renderers; they say nothing about speed. The cloud
+  ray march (8 steps on phones at medium) is the largest new per-pixel
+  cost and has not been measured on a phone.
+- The Windows build has never been started on Windows (the Linux export of
+  the same launcher passes `tools/launcher_test.sh`). It is unsigned, so
+  SmartScreen asks once ("More info", "Run anyway").
+- The launcher has only downloaded from a local test server, not from
+  GitHub, until the public releases repo exists.
 - The replay is tested for playing, seeking, covering the final crash and
   restoring the wreck; it has been looked at in software-rendered stills, not
   watched in motion.

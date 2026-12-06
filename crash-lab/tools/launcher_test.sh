@@ -6,6 +6,7 @@
 #   4. newer build, good pack: downloaded and installed
 #   5. server gone: offline, the installed pack still plays
 #   6. a build that needs a newer launcher: says so, keeps the installed game
+#   7. a launcher with the game bundled, fresh install, offline: installs and plays it
 # Uses the exported Linux launcher (tools/build_launcher.sh linux) and the Linux
 # game pack (tools/export_packs.sh). User data goes to a temporary XDG_DATA_HOME.
 set -uo pipefail
@@ -75,4 +76,13 @@ edit "build=$((BUILD + 2))" "launcher_min=99"
 run 480 || true
 grep -q "too old" "$WORK/log" || fail "6: old launcher not detected"
 grep -q "DOWNLOADING" "$WORK/log" && fail "6: downloaded a build this launcher cannot run"
-echo "LAUNCHER TEST PASS: first install + full playthrough, up to date, corrupt pack rejected, update, offline play, launcher too old"
+# 7. Bundled game, fresh install, no server.
+kill "$SRV"; SRV=""
+BUNDLE=linux "$PROJECT_DIR/tools/build_launcher.sh" linux >/dev/null || fail "7: bundled launcher build"
+export XDG_DATA_HOME="$WORK/data2"; mkdir -p "$XDG_DATA_HOME"
+env CRASHLAB_RELEASES_URL="$URL" CRASHLAB_LAUNCHER_AUTOPLAY=1 timeout 60 "$BIN" --headless --quit-after 900 >"$WORK/log" 2>&1
+grep -q "installed the bundled game" "$WORK/log" || fail "7: bundled game not installed"
+grep -q "LAUNCHER: STARTING" "$WORK/log" || fail "7: did not start the bundled game"
+grep -qE "^(SCRIPT ERROR|ERROR)" "$WORK/log" && fail "7: errors starting the bundled game"
+"$PROJECT_DIR/tools/build_launcher.sh" linux >/dev/null || fail "7: rebuilding the plain launcher"
+echo "LAUNCHER TEST PASS: first install + full playthrough, up to date, corrupt pack rejected, update, offline play, launcher too old, bundled game offline"

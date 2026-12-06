@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back;
+#include "res://shaders/clouds.gdshaderinc"
 // Merged airport geometry. COLOR = base colour, UV = metres along the face,
 // UV2 = (style, parameter). Styles: 0 plain, 1 glass facade, 2 hangar door,
 // 3 corrugated roof, 4 tank, 5 tower cab glass, 7 weathered concrete.
@@ -71,6 +72,7 @@ void fragment() {
 		col *= 1.0 - 0.2 * slab;
 	}
 	ALBEDO = col;
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
 	ROUGHNESS = rough;
 	SPECULAR = spec;
 }

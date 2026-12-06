@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
+#include "res://shaders/clouds.gdshaderinc"
 // Countryside from world position: a patchwork of fields with hedgerows,
 // mown airfield grass, forest floor and fine near-field grain for speed cues.
 
@@ -74,6 +75,9 @@ void fragment() {
 	vec2 ad = vec2(abs(p.x - 130.0) - 520.0, abs(p.y + 1400.0) - 1950.0);
 	float am = 1.0 - smoothstep(0.0, 140.0, max(ad.x, ad.y));
 	vec3 mown = vec3(0.22, 0.36, 0.14) * (1.0 + 0.04 * step(0.5, fract(p.x / 30.0)));
+	// Drier, yellower patches and darker clumps, so it reads as turf up close.
+	float dry = smoothstep(0.55, 0.85, vnoise(p * 0.021 + 17.0));
+	mown = mix(mown, vec3(0.34, 0.37, 0.17), dry * 0.55) * (0.88 + 0.24 * vnoise(p * 0.09));
 	col = mix(col, mown, am);
 	// Forest floor.
 	for (int i = 0; i < 16; i++) {
@@ -88,5 +92,6 @@ void fragment() {
 	float g2 = vnoise(p * 3.1);
 	col *= 1.0 + near * (0.16 * (g1 - 0.5) + 0.2 * (g2 - 0.5));
 	ALBEDO = col * 0.6;
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
 	ROUGHNESS = 1.0;
 }
