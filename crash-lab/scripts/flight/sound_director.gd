@@ -91,6 +91,7 @@ func setup(aircraft: Aircraft, director: CrashDirector, recorder: CrashRecorder)
 	aircraft.piece_shed.connect(_on_piece_shed)
 	aircraft.tyre_burst.connect(_on_tyre_burst)
 	aircraft.fire_started.connect(_on_fire_started)
+	aircraft.fireball.connect(_on_fireball)
 
 
 func _stream(key: String) -> AudioStream:
@@ -235,6 +236,11 @@ func _on_piece_shed(part: AircraftPart, piece: SkinPiece, _node: MeshInstance3D,
 
 func _on_tyre_burst(_gear: GearUnit, world_pos: Vector3) -> void:
 	_play("explosion", world_pos, 0.7, 2.2)
+
+
+## A fuel fireball: a deep, long boom, louder and lower the bigger it is.
+func _on_fireball(pos: Vector3, _velocity: Vector3, kg: float) -> void:
+	_play("explosion", pos, clampf(0.9 + kg / 3000.0, 0.9, 1.6), clampf(0.75 - kg / 20000.0, 0.45, 0.75))
 
 
 func _on_fire_started(source: FireSource) -> void:

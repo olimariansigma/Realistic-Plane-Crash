@@ -22,11 +22,13 @@ var _grey := Color(0.6, 0.62, 0.64)
 var _white := Color(0.88, 0.88, 0.86)
 var _red := Color(0.78, 0.12, 0.1)
 var _roof := Color(0.5, 0.52, 0.55)
+var _damage: WorldDamage
 
 
-func build(parent: Node3D, col: WorldColliders, boxes: WorldBoxes) -> void:
+func build(parent: Node3D, col: WorldColliders, boxes: WorldBoxes, damage: WorldDamage = null) -> void:
 	_col = col
 	_boxes = boxes
+	_damage = damage
 	_rng.seed = 5150
 	_build_surfaces()
 	_build_tower(Vector3(260.0, 0.0, -450.0))
@@ -200,6 +202,8 @@ func _build_fuel_farm() -> void:
 			_solid.frustum(c + Vector3(0.0, 14.0, 0.0), 11.0, 3.0, 1.2, 20, Color(0.8, 0.8, 0.78), 0, 0.0, true,
 					Color(0.75, 0.75, 0.75), 0)
 			_col.box_on("Tank%d" % idx, c, Vector3(20.0, 15.0, 20.0))
+			if _damage != null:
+				_damage.add_tank(AABB(c - Vector3(10.0, 0.0, 10.0), Vector3(20.0, 15.0, 20.0)))
 			idx += 1
 	_solid.wall_box(Vector3(-390.0, 0.0, -935.0), Vector3(8.0, 4.0, 12.0), 0.0, _grey, 0, 0.0, _grey, 0)
 
@@ -287,6 +291,7 @@ func _commit(parent: Node3D) -> void:
 	paved_mat.shader = load("res://shaders/world_paved.gdshader") as Shader
 	var paved := MeshInstance3D.new()
 	paved.name = "Paved"
+	paved.layers = 1 | World.RENDER_GROUND
 	paved.mesh = _paved.build()
 	paved.material_override = paved_mat
 	paved.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

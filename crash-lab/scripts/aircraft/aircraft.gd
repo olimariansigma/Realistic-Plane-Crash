@@ -28,6 +28,11 @@ signal crashed
 signal major_impact
 ## The airframe (not just a wheel) has touched the lake for the first time.
 signal ditched
+## A ruptured tank's fuel spray lit: `fuel_kg` of kerosene burning as one
+## fireball at `world_pos`, moving at `velocity` (see FuelSystem).
+signal fireball(world_pos: Vector3, velocity: Vector3, fuel_kg: float)
+## Fuel poured onto the ground at `world_pos` and burning there as a pool.
+signal fuel_spilled(world_pos: Vector3, fuel_kg: float)
 
 const GRAVITY := 9.80665
 const RHO0 := 1.225
@@ -57,6 +62,17 @@ const FRAG_E0 := 150.0
 const FRAG_E1 := 900.0
 ## Seconds rest() keeps braking stragglers; a body being pushed never sleeps.
 const REST_BRAKE_TIME := 4.0
+## Soil ploughing. Metal sliding on soil does not just rub: it digs a furrow
+## and shoves the soil ahead and aside, so the resistance grows with speed.
+## Extra friction coefficient on top of the ground's 0.7:
+## PLOUGH_MU0 + v^2 / PLOUGH_V2, at most PLOUGH_MU_MAX (0.5 at 30 m/s,
+## 0.6 from 36 m/s). Measured belly slides on runways stop at
+## 0.3-0.5 g and those across fields in roughly half the distance; the
+## numbers put the two in that ratio. Applied at the contact centre, so a
+## wingtip or nacelle digging in yaws (ground loop) or cartwheels the wreck.
+const PLOUGH_MU0 := 0.25
+const PLOUGH_V2 := 3600.0
+const PLOUGH_MU_MAX := 0.6
 ## Sliding faster than this (m/s) on the ground scrapes skin off, and loose
 ## wreckage above this dynamic pressure (Pa) sheds panels into the airstream.
 const SCRAPE_SPEED := 12.0
@@ -92,6 +108,8 @@ var structure: StructureMonitor
 var cabin: Cabin
 ## Water loads, flooding and slamming while any part is in the lake.
 var hydro: Hydrodynamics
+## Fuel left in each tank, leaks, fireballs and burning spills.
+var fuel: FuelSystem
 ## The air mass: wind, gusts and turbulence (calm unless set before setup()).
 var weather: Weather = Weather.new()
 ## Wind at each part this tick (world frame, m/s).
@@ -247,6 +265,8 @@ func setup(aircraft_def: AircraftDef) -> void:
 	structure.setup(parts)
 	hydro = Hydrodynamics.new()
 	hydro.setup(self)
+	fuel = FuelSystem.new()
+	fuel.setup(self)
 	part_wind.resize(parts.size())
 	part_wind.fill(Vector3.ZERO)
 	cabin = Cabin.new()
@@ -485,11 +505,17 @@ func _physics_process(dt: float) -> void:
 	if not _pending_pairs.is_empty() and (_ticks == 1 or (crash_time >= 0.0 and _ticks % 3 == 0)):
 		_overlap_query.margin = BUILD_CLEARANCE if _ticks == 1 else PAIR_CLEARANCE
 		_update_part_collisions()
-	_process_impacts(dt)
+	# The monitor has read last tick's applied forces; start this tick's books
+	# before anything pushes (the wreck drag and ploughing in
+	# _process_impacts were wiped by a reset after it, and so read as joint
+	# loads).
 	for i: int in count:
 		var part := parts[i]
 		part.ext_force = Vector3.ZERO
 		part.ext_torque = Vector3.ZERO
+	_process_impacts(dt)
+	if WorldDamage.current != null:
+		WorldDamage.current.interact(self, dt)
 
 	_update_actuators(dt)
 
@@ -660,8 +686,15 @@ func detach(index: int, load_ratio: float) -> void:
 			if engine.part == part and engine.spool > 0.25:
 				ignite(part, Vector3.ZERO, 0.7)
 	elif part.def.fuel_kg > 0.0 and (speed > 18.0 or load_ratio > 2.5):
+		# The tanks either side of the break are torn open: a share of the
+		# fuel goes at once (more the faster and more violent the break), the
+		# rest drains from the torn tank.
+		var at := part.xf * part.anchor_local
+		var share := clampf(0.2 + 0.06 * load_ratio + speed / 250.0, 0.2, 0.8)
+		fuel.rupture(part, at, share)
 		ignite(part, part.anchor_local, clampf(part.def.fuel_kg / 3000.0, 0.35, 1.0))
 		if parent.def.fuel_kg > 0.0:
+			fuel.rupture(parent, at, share * 0.6)
 			ignite(parent, part.def.anchor - parent.def.com, clampf(parent.def.fuel_kg / 3000.0, 0.35, 1.0))
 
 
@@ -798,6 +831,7 @@ func _mark_crashed() -> void:
 ## Turns hard contacts into dents, damage and events.
 func _process_impacts(dt: float) -> void:
 	var touching := false
+	fuel.tick(dt)
 	for i: int in parts.size():
 		var part := parts[i]
 		if part.burning > 0.0:
@@ -844,6 +878,8 @@ func _process_impacts(dt: float) -> void:
 			continue
 		if part.def.kind != PartDef.Kind.GEAR:
 			touching = true
+		if part.ground_load > 0.0 and (part.def.kind != PartDef.Kind.GEAR or part.joint == null):
+			_plough(part, dt)
 		if part.assembly_root != 0 or _root_wrecked:
 			# Wreckage on the ground: rolling and ploughing resistance, so loose
 			# wheels, nacelles and fuselage barrels do not trundle or rock on
@@ -889,6 +925,7 @@ func _process_impacts(dt: float) -> void:
 					major_impact.emit()
 				_mark_crashed()
 			if part.def.fuel_kg > 0.0 and part.hit_speed > 22.0:
+				fuel.rupture(part, part.hit_position, clampf((part.hit_speed - 15.0) / 70.0, 0.1, 0.8))
 				ignite(part, local_pos, clampf(part.def.fuel_kg / 3000.0, 0.35, 1.0))
 		part_impacted.emit(part, part.hit_position, part.hit_impulse, energy)
 	# Airframe on the ground: arm the cabin at once, and call it a crash if it
@@ -902,6 +939,52 @@ func _process_impacts(dt: float) -> void:
 		_body_contact_time = maxf(_body_contact_time - dt * 0.5, 0.0)
 	_airborne_time = 0.0 if body_contact else _airborne_time + dt
 	body_contact = touching
+
+
+## A part ploughing through something that gives way (a building, a tree;
+## see WorldDamage), which has already pushed on it: `impulse` (N s) at
+## `world_pos` took `energy` (J) out of it at `speed`. Crushes, dents and
+## tears the part like a ground impact, opens its tanks on a hard hit, and
+## starts the crash.
+func obstacle_hit(part: AircraftPart, world_pos: Vector3, impulse: Vector3, energy: float, speed: float) -> void:
+	part.crush_energy += energy
+	part.pending_hit_energy += energy
+	if energy > 2.0e4 or part.pending_hit_energy > 1.0e5:
+		cabin.arm(sim_time)
+		_mark_crashed()
+	if _ticks - part.last_hit_tick < IMPACT_EVENT_TICKS:
+		return
+	part.last_hit_tick = _ticks
+	var total := part.pending_hit_energy
+	part.pending_hit_energy = 0.0
+	if part.def.kind != PartDef.Kind.GEAR and total > 2.0e4:
+		var basis := part.xf.basis
+		var local_pos := (world_pos - part.xf.origin) * basis
+		var depth := total / (part.mass * GRAVITY * N_CRUSH)
+		part.add_dent(local_pos, impulse.normalized() * basis, depth)
+		part_dented.emit(part)
+		shed_pieces(part, local_pos, clampf(1.2 + depth * 2.0, 1.5, 5.0),
+				clampi(int(depth * 2.5) + int(total / 4.0e5), 0, 6), 3.0 + minf(speed * 0.2, 8.0))
+		if part.def.fuel_kg > 0.0 and speed > 22.0 and total > 2.0e5:
+			fuel.rupture(part, world_pos, clampf((speed - 15.0) / 70.0, 0.1, 0.8))
+			ignite(part, local_pos, clampf(part.def.fuel_kg / 3000.0, 0.35, 1.0))
+	part_impacted.emit(part, world_pos, impulse, total)
+
+
+## Soil resistance on a part sliding across soft ground (see PLOUGH_MU0).
+func _plough(part: AircraftPart, dt: float) -> void:
+	var at := part.ground_point
+	if at.y > 2.5 or not World.is_soft(at) or hydro.wet[part.index] > 0.0:
+		return
+	var v := part.velocity_at(at)
+	v.y = 0.0
+	var slide := v.length()
+	if slide < 1.0:
+		return
+	var mu := minf(PLOUGH_MU0 + slide * slide / PLOUGH_V2, PLOUGH_MU_MAX)
+	# Never more than half the part's sliding momentum in one step.
+	var f := minf(mu * part.ground_load / dt, 0.5 * part.mass * slide / dt)
+	part.push_force(v * (-f / slide), at)
 
 
 ## Water slamming against a part: the share of the energy that crushes

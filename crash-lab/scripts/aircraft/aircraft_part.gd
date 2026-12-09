@@ -40,6 +40,10 @@ var contact_load: float = 0.0
 var hit_position: Vector3
 var hit_impulse: Vector3
 var hit_speed: float = 0.0
+## Contacts with the static world this step: summed impulse magnitude (N s)
+## and their load-weighted centre (world), for soil ploughing and scars.
+var ground_load: float = 0.0
+var ground_point: Vector3
 
 ## Crush energy absorbed so far (J) and the deepest dent (m).
 var crush_energy: float = 0.0
@@ -53,16 +57,13 @@ var burn_time: float = 0.0
 var last_hit_tick: int = -1000
 var pending_hit_energy: float = 0.0
 
-# Two dent slots mirrored into the crumple shader: centre, push vector (both
-# part-local), radius and depth.
-var _dent_a_pos: Vector3
-var _dent_a_push: Vector3
-var _dent_a_radius: float = 0.0
-var _dent_a_depth: float = 0.0
-var _dent_b_pos: Vector3
-var _dent_b_push: Vector3
-var _dent_b_radius: float = 0.0
-var _dent_b_depth: float = 0.0
+# Dent slots mirrored into the crumple shader: centre (part-local) and
+# radius, push vector at the centre (part-local) and depth.
+const DENT_SLOTS := 4
+const DENT_NAMES: Array[StringName] = [&"dent_a", &"dent_b", &"dent_c", &"dent_d"]
+const DENT_PUSH_NAMES: Array[StringName] = [&"dent_a_push", &"dent_b_push", &"dent_c_push", &"dent_d_push"]
+var _dent: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+var _dent_push: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 
 var visual: Node3D
 ## Skin pieces (shared with every aircraft of this type) and this part's own
@@ -139,37 +140,50 @@ func angular_momentum() -> Vector3:
 
 
 ## Records a dent of `depth` metres centred at `local_pos`, pushed along
-## `local_dir`. Hits near an existing dent deepen it; otherwise the shallower
-## of the two slots is reused. Only touches the shader when something changes.
+## `local_dir`. A hit near an existing dent deepens and widens it (a nose
+## ploughing on crushes further back); otherwise a free slot is used, or the
+## shallowest dent is replaced by a deeper one. Only touches the shader when
+## something changes.
 func add_dent(local_pos: Vector3, local_dir: Vector3, depth: float) -> void:
 	if pieces.is_empty() or depth < 0.02:
 		return
 	depth = minf(depth, crumple_limit)
 	crush_depth = maxf(crush_depth, depth)
-	var radius := clampf(depth * 2.5 + 0.8, 0.8, crumple_limit * 3.5)
-	if _dent_a_radius > 0.0 and local_pos.distance_to(_dent_a_pos) < _dent_a_radius * 0.8:
-		_dent_a_depth = minf(_dent_a_depth + depth * 0.6, crumple_limit)
-		_dent_a_radius = maxf(_dent_a_radius, clampf(_dent_a_depth * 2.5 + 0.8, 0.8, crumple_limit * 3.5))
-		_dent_a_push = (_dent_a_push.normalized() + local_dir * 0.5).normalized() * _dent_a_depth
-		crush_depth = maxf(crush_depth, _dent_a_depth)
-	elif _dent_b_radius > 0.0 and local_pos.distance_to(_dent_b_pos) < _dent_b_radius * 0.8:
-		_dent_b_depth = minf(_dent_b_depth + depth * 0.6, crumple_limit)
-		_dent_b_radius = maxf(_dent_b_radius, clampf(_dent_b_depth * 2.5 + 0.8, 0.8, crumple_limit * 3.5))
-		_dent_b_push = (_dent_b_push.normalized() + local_dir * 0.5).normalized() * _dent_b_depth
-		crush_depth = maxf(crush_depth, _dent_b_depth)
-	elif _dent_a_radius <= 0.0 or (_dent_b_radius > 0.0 and _dent_a_depth <= _dent_b_depth
-			and depth > _dent_a_depth):
-		_dent_a_pos = local_pos
-		_dent_a_push = local_dir * depth
-		_dent_a_radius = radius
-		_dent_a_depth = depth
-	elif _dent_b_radius <= 0.0 or depth > _dent_b_depth:
-		_dent_b_pos = local_pos
-		_dent_b_push = local_dir * depth
-		_dent_b_radius = radius
-		_dent_b_depth = depth
-	else:
+	var slot := -1
+	for k: int in DENT_SLOTS:
+		var d := _dent[k]
+		if d.w > 0.0 and local_pos.distance_to(Vector3(d.x, d.y, d.z)) < d.w * 0.8:
+			var old_depth := _dent_push[k].length()
+			var new_depth := minf(old_depth + depth * 0.6, crumple_limit)
+			var dir := (_dent_push[k].normalized() + local_dir * 0.5).normalized()
+			_dent_push[k] = dir * new_depth
+			# The crushed zone creeps toward the new contact.
+			var centre := Vector3(d.x, d.y, d.z).lerp(local_pos, 0.3)
+			_dent[k] = Vector4(centre.x, centre.y, centre.z, maxf(d.w, _dent_radius(new_depth)))
+			crush_depth = maxf(crush_depth, new_depth)
+			_push_all_dents()
+			return
+	var shallowest := INF
+	for k: int in DENT_SLOTS:
+		if _dent[k].w <= 0.0:
+			slot = k
+			break
+		var dk := _dent_push[k].length()
+		if dk < shallowest:
+			shallowest = dk
+			slot = k
+	if _dent[slot].w > 0.0 and depth <= shallowest:
 		return
+	_dent[slot] = Vector4(local_pos.x, local_pos.y, local_pos.z, _dent_radius(depth))
+	_dent_push[slot] = local_dir * depth
+	_push_all_dents()
+
+
+func _dent_radius(depth: float) -> float:
+	return clampf(depth * 2.5 + 0.8, 0.8, crumple_limit * 3.5)
+
+
+func _push_all_dents() -> void:
 	_push_dents(far_node)
 	if intact_node != null:
 		_push_dents(intact_node)
@@ -181,49 +195,54 @@ func add_dent(local_pos: Vector3, local_dir: Vector3, depth: float) -> void:
 			_push_dents(piece_nodes[i])
 
 
-## Dent slot 0 or 1 as (centre x, y, z, radius); radius 0 means unused.
+## Dent slot `slot` as (centre x, y, z, radius); radius 0 means unused.
 func dent_slot(slot: int) -> Vector4:
-	if slot == 0:
-		return Vector4(_dent_a_pos.x, _dent_a_pos.y, _dent_a_pos.z, _dent_a_radius)
-	return Vector4(_dent_b_pos.x, _dent_b_pos.y, _dent_b_pos.z, _dent_b_radius)
+	return _dent[slot]
 
 
 func dent_push(slot: int) -> Vector3:
-	return _dent_a_push if slot == 0 else _dent_b_push
+	return _dent_push[slot]
 
 
-## Shows the given dent state on the meshes without touching the recorded
-## damage. Used by the replay to rewind and re-apply crumpling.
-func show_dents(a: Vector4, a_push: Vector3, b: Vector4, b_push: Vector3) -> void:
-	_show_dents_on(far_node, a, a_push, b, b_push)
+## Every slot as [centre/radius, push, ...], for the replay.
+func dent_state() -> Array:
+	var out: Array = []
+	for k: int in DENT_SLOTS:
+		out.append(_dent[k])
+		out.append(_dent_push[k])
+	return out
+
+
+## Shows the given dent state (as from dent_state(); empty = no dents) on the
+## meshes without touching the recorded damage. Used by the replay to rewind
+## and re-apply crumpling.
+func show_dents(state: Array) -> void:
+	_show_dents_on(far_node, state)
 	if intact_node != null:
-		_show_dents_on(intact_node, a, a_push, b, b_push)
+		_show_dents_on(intact_node, state)
 	if frame_node != null:
-		_show_dents_on(frame_node, a, a_push, b, b_push)
+		_show_dents_on(frame_node, state)
 	for i: int in piece_nodes.size():
 		var node := piece_nodes[i] if piece_nodes[i] != null else _released_nodes.get(i) as MeshInstance3D
 		if node != null and pieces[i].control == SkinPiece.Surface.NONE:
-			_show_dents_on(node, a, a_push, b, b_push)
+			_show_dents_on(node, state)
 
 
-func _show_dents_on(mesh: MeshInstance3D, a: Vector4, a_push: Vector3, b: Vector4, b_push: Vector3) -> void:
+func _show_dents_on(mesh: MeshInstance3D, state: Array) -> void:
 	if mesh == null:
 		return
-	mesh.set_instance_shader_parameter(&"dent_a", a)
-	mesh.set_instance_shader_parameter(&"dent_a_push", a_push)
-	mesh.set_instance_shader_parameter(&"dent_b", b)
-	mesh.set_instance_shader_parameter(&"dent_b_push", b_push)
+	for k: int in DENT_SLOTS:
+		var has := state.size() >= k * 2 + 2
+		mesh.set_instance_shader_parameter(DENT_NAMES[k], state[k * 2] if has else Vector4.ZERO)
+		mesh.set_instance_shader_parameter(DENT_PUSH_NAMES[k], state[k * 2 + 1] if has else Vector3.ZERO)
 
 
 func _push_dents(mesh: MeshInstance3D) -> void:
 	if mesh == null:
 		return
-	mesh.set_instance_shader_parameter(&"dent_a",
-			Vector4(_dent_a_pos.x, _dent_a_pos.y, _dent_a_pos.z, _dent_a_radius))
-	mesh.set_instance_shader_parameter(&"dent_a_push", _dent_a_push)
-	mesh.set_instance_shader_parameter(&"dent_b",
-			Vector4(_dent_b_pos.x, _dent_b_pos.y, _dent_b_pos.z, _dent_b_radius))
-	mesh.set_instance_shader_parameter(&"dent_b_push", _dent_b_push)
+	for k: int in DENT_SLOTS:
+		mesh.set_instance_shader_parameter(DENT_NAMES[k], _dent[k])
+		mesh.set_instance_shader_parameter(DENT_PUSH_NAMES[k], _dent_push[k])
 
 
 func set_scorch(amount: float) -> void:
@@ -356,10 +375,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	contact_impulse = Vector3.ZERO
 	contact_torque_impulse = Vector3.ZERO
 	contact_load = 0.0
+	ground_load = 0.0
 	hit_speed = 0.0
 	hit_impulse = Vector3.ZERO
 	if n == 0:
 		return
+	var ground_sum := Vector3.ZERO
 	var origin := state.transform.origin
 	var best := -1.0
 	for i: int in n:
@@ -369,8 +390,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var j := state.get_contact_impulse(i)
 		var pos := state.get_contact_collider_position(i)
 		contact_impulse += j
-		contact_load += j.length()
+		var j_len := j.length()
+		contact_load += j_len
 		contact_torque_impulse += (pos - origin).cross(j)
+		if state.get_contact_collider_object(i) is StaticBody3D:
+			ground_load += j_len
+			ground_sum += pos * j_len
 		var mag := j.length_squared()
 		if mag > best:
 			best = mag
@@ -380,6 +405,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			var rel := state.get_contact_local_velocity_at_position(i) \
 					- state.get_contact_collider_velocity_at_position(i)
 			hit_speed = maxf(-rel.dot(normal), 0.0)
+	if ground_load > 0.0:
+		ground_point = ground_sum / ground_load
 
 
 ## True if contact `i` is with a loose panel or shard. Those bounce off the

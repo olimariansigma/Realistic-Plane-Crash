@@ -119,7 +119,7 @@ static func verdict(overall: float) -> String:
 ## How much of the seat's space the part's dents have taken (0..1).
 static func _dent_intrusion(part: AircraftPart, seat_local: Vector3) -> float:
 	var worst := 0.0
-	for slot: int in 2:
+	for slot: int in AircraftPart.DENT_SLOTS:
 		var dent := part.dent_slot(slot)
 		if dent.w <= 0.0:
 			continue

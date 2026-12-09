@@ -20,16 +20,19 @@ func count() -> int:
 	return _xforms.size()
 
 
-## Adds a box standing on `base` (bottom centre).
+## Adds a box standing on `base` (bottom centre). Returns its instance index.
 func add(base: Vector3, size: Vector3, yaw: float, color: Color, style: int, seed_value: float,
-		roof: int = 0, band: bool = false) -> void:
+		roof: int = 0, band: bool = false) -> int:
 	var basis := Basis(Vector3.UP, yaw).scaled(size)
 	_xforms.append(Transform3D(basis, base + Vector3(0.0, size.y * 0.5, 0.0)))
 	_colors.append(color)
 	_customs.append(Color(float(style), seed_value, float(roof), 1.0 if band else 0.0))
+	return _xforms.size() - 1
 
 
-func build(parent: Node3D) -> void:
+## Builds the MultiMesh and returns it (WorldDamage edits it when a
+## building collapses).
+func build(parent: Node3D) -> MultiMesh:
 	var mesh := BoxMesh.new()
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/world_building.gdshader") as Shader
@@ -50,7 +53,13 @@ func build(parent: Node3D) -> void:
 	# Thousands of boxes in the sun's shadow pass every frame cost more than
 	# their shadows are worth at flight distances.
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# WorldDamage moves instances (falling trees, collapsing buildings) from
+	# _process. Interpolated, the first such write left every other instance
+	# with a zero transform and colour: the tile's trees vanished, the felled
+	# ones turned black.
+	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	parent.add_child(mmi)
 	_xforms.clear()
 	_colors.clear()
 	_customs.clear()
+	return mm

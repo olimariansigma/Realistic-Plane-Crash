@@ -30,6 +30,8 @@ signal restyled(node: MeshInstance3D, mesh: Mesh, xform: Transform3D, names: Arr
 signal left_behind(node: MeshInstance3D)
 
 var capacity: int = 0
+## Mean wind near the ground (m/s), for the panels' air loads.
+var wind := Vector3.ZERO
 var flying_count: int = 0
 var spawned_total: int = 0
 
@@ -45,7 +47,8 @@ var _clearance := AirframeClearance.new()
 var _next: int = 0
 var _rng := RandomNumberGenerator.new()
 
-const DENT_PARAMS: Array[StringName] = [&"dent_a", &"dent_a_push", &"dent_b", &"dent_b_push", &"scorch",
+const DENT_PARAMS: Array[StringName] = [&"dent_a", &"dent_a_push", &"dent_b", &"dent_b_push", &"dent_c",
+		&"dent_c_push", &"dent_d", &"dent_d_push", &"scorch",
 		&"livery_frame"]
 
 
@@ -72,10 +75,10 @@ func setup(count: int) -> void:
 		body.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		body.freeze = true
 		body.physics_material_override = physics
-		# Sheet metal in an airstream: a stand-in for the drag that makes torn
-		# panels flutter down rather than fly like bricks.
-		body.linear_damp = 0.25
-		body.angular_damp = 0.7
+		# Air loads come from PlateAero (flutter, tumbling); only a trace of
+		# damping so a panel spinning on the ground runs down.
+		body.linear_damp = 0.0
+		body.angular_damp = 0.1
 		body.position = PARK
 		body.visible = false
 		var collider := CollisionShape3D.new()
@@ -152,6 +155,8 @@ func _physics_process(dt: float) -> void:
 		if _clear[i] == 0 and (_ticks + i) % CLEAR_CHECK_TICKS == 0 and _clearance.is_clear(body, _shapes[i]):
 			_clear[i] = 1
 			body.collision_mask = LAYER_WORLD | LAYER_DEBRIS | LAYER_SETTLED | LAYER_AIRFRAME
+		if not body.sleeping:
+			PlateAero.apply(body, _shapes[i].size, 1.225, wind, dt)
 		if body.linear_velocity.length_squared() < REST_SPEED_SQ or body.global_position.y < -50.0:
 			_still[i] += dt
 			if _still[i] >= REST_TIME:
@@ -210,3 +215,19 @@ func body_count() -> int:
 
 func body_at(index: int) -> RigidBody3D:
 	return _bodies[index]
+
+
+## A fuel fireball's push on loose pieces in flight within `radius` of
+## `center`: an unconfined kerosene deflagration makes only a few kPa, so
+## a few m/s at the edge of the ball, falling to nothing at `radius`.
+func blast(center: Vector3, radius: float, dv: float) -> void:
+	for i: int in capacity:
+		if _state[i] != State.FLYING:
+			continue
+		var body := _bodies[i]
+		var d := body.global_position - center
+		var r := d.length()
+		if r >= radius:
+			continue
+		var push := (d / maxf(r, 0.5) + Vector3(0.0, 0.6, 0.0)).normalized() * (dv * (1.0 - r / radius))
+		body.apply_central_impulse(push * body.mass)

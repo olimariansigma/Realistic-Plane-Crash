@@ -25,7 +25,8 @@ func add_round(p: Vector3, s: float) -> void:
 	_rnd_col.append(Color(t, t * _rng.randf_range(0.95, 1.1), t * 0.9))
 
 
-func build(parent: Node3D) -> void:
+## `damage` (optional) is told about every tree, so aircraft can fell them.
+func build(parent: Node3D, damage: WorldDamage = null) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 1.0
@@ -38,8 +39,9 @@ func build(parent: Node3D) -> void:
 	var rnd := WorldMeshBuilder.new()
 	rnd.frustum(Vector3.ZERO, 0.3, 0.25, 2.8, 5, trunk, 0, 0.0)
 	rnd.dome(Vector3(0.0, 4.2, 0.0), 2.9, Color(0.14, 0.3, 0.1), 6, 2)
-	_commit(parent, "ConiferTrees", con.build(), mat, _con_xf, _con_col)
-	_commit(parent, "RoundTrees", rnd.build(), mat, _rnd_xf, _rnd_col)
+	# Crown tops at unit scale: 9.0 m (conifer), 7.1 m (round tree).
+	_commit(parent, "ConiferTrees", con.build(), mat, _con_xf, _con_col, damage, 9.0)
+	_commit(parent, "RoundTrees", rnd.build(), mat, _rnd_xf, _rnd_col, damage, 7.1)
 
 
 ## Trees are batched per TILE-metre square so the distant ones are culled
@@ -50,7 +52,7 @@ const DRAW_DISTANCE := 3200.0
 
 
 func _commit(parent: Node3D, node_name: String, mesh: ArrayMesh, mat: Material, xf: Array[Transform3D],
-		cols: Array[Color]) -> void:
+		cols: Array[Color], damage: WorldDamage, top: float) -> void:
 	mesh.surface_set_material(0, mat)
 	var tiles := {}
 	for i: int in xf.size():
@@ -72,11 +74,19 @@ func _commit(parent: Node3D, node_name: String, mesh: ArrayMesh, mat: Material, 
 			t.origin -= centre
 			mm.set_instance_transform(k, t)
 			mm.set_instance_color(k, cols[i])
+			if damage != null:
+				var sc := xf[i].basis.y.length()
+				damage.add_tree(mm, k, t, centre, top * sc, sc)
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "%s_%d_%d" % [node_name, key.x, key.y]
 		mmi.multimesh = mm
 		mmi.position = centre
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# WorldDamage moves instances (falling trees, collapsing buildings) from
+		# _process. Interpolated, the first such write left every other instance
+		# with a zero transform and colour: the tile's trees vanished, the felled
+		# ones turned black.
+		mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		mmi.visibility_range_end = DRAW_DISTANCE
 		mmi.visibility_range_end_margin = 300.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED

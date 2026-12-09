@@ -1,7 +1,7 @@
 // Shared by every airframe part. One material for the whole fleet keeps draw
 // state changes down; per-part variation rides on instance uniforms.
 //
-// Crumple: up to two dents per part displace vertices near an impact point
+// Crumple: up to four dents per part displace vertices near an impact point
 // along the impact direction, scaled by absorbed energy (set from script).
 // Cutaway: fragments on the +X side of the aircraft centreline are discarded
 // while the global cutaway_amount is above zero.
@@ -53,9 +53,13 @@ instance uniform float cut_plane_x = 0.0;
 // xyz = dent centre (part-local), w = radius. Zero radius = unused.
 instance uniform vec4 dent_a = vec4(0.0);
 instance uniform vec4 dent_b = vec4(0.0);
+instance uniform vec4 dent_c = vec4(0.0);
+instance uniform vec4 dent_d = vec4(0.0);
 // xyz = displacement at the dent centre (part-local).
 instance uniform vec3 dent_a_push = vec3(0.0);
 instance uniform vec3 dent_b_push = vec3(0.0);
+instance uniform vec3 dent_c_push = vec3(0.0);
+instance uniform vec3 dent_d_push = vec3(0.0);
 instance uniform float scorch = 0.0;
 // Multiplies the vertex colour; used by debris, which shares this material.
 instance uniform vec3 tint : source_color = vec3(1.0);
@@ -289,6 +293,8 @@ void vertex() {
 	float weight = 0.0;
 	vec3 p = crumple(VERTEX, dent_a, dent_a_push, weight);
 	p = crumple(p, dent_b, dent_b_push, weight);
+	p = crumple(p, dent_c, dent_c_push, weight);
+	p = crumple(p, dent_d, dent_d_push, weight);
 	VERTEX = p;
 	dent_weight = clamp(weight, 0.0, 1.0);
 }

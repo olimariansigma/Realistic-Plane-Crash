@@ -1,0 +1,525 @@
+class_name WorldDamage
+extends Node3D
+## What an aircraft does to the world it hits: city buildings that give way
+## and collapse, trees that snap and fall, fuel tanks that go up.
+##
+## Buildings. A slow hit (under BREACH_SPEED) meets the building's collider
+## like a wall. A fast one breaches it: the collider is switched off just
+## before contact and the building resists every part inside it with its
+## crush pressure (CRUSH_* by construction, Pa) times the part's frontal
+## area, ramped in over the first metres of overlap and never more than half
+## the part's momentum per step. The force goes through
+## AircraftPart.push_force, so the structure monitor sees it: a wing that
+## meets a tower is sheared off at its root, the nose crumples and the
+## fuselage breaks up. Pressures are the building's average crushing
+## strength over its frontal section, and a building is mostly air: a 767
+## at 210 m/s went right into a steel-framed WTC tower (~0.1 MPa), while a
+## 757 at 240 m/s took about 90 m of the Pentagon's heavy reinforced
+## concrete to stop (2.9 GJ over ~30 m^2 of section: ~1 MPa). Light sheds
+## 0.06 MPa, glass-clad steel frames 0.15, brick 0.2, concrete frames 0.35.
+## Once a building has absorbed COLLAPSE_ENERGY per cubic metre of its volume
+## it collapses: it settles into a rubble heap over a few seconds in a cloud
+## of dust.
+##
+## Trees. Any part sweeping through a trunk below the crown top snaps it
+## (TREE_ENERGY * scale^3, ~40 kJ for a mid-size tree, the energy to break a
+## 30 cm trunk in bending): the part loses that much kinetic energy, the
+## tree falls the way it was hit.
+##
+## Fuel tanks (airport fuel farm). A hit above TANK_SPEED ruptures one:
+## TANK_FUEL kg goes up in a fireball and keeps burning on the ground.
+
+signal building_breached(world_pos: Vector3, velocity: Vector3, color: Color)
+signal building_collapsed(center: Vector3, size: Vector3, color: Color)
+signal tree_felled(world_pos: Vector3, velocity: Vector3, height: float)
+signal tank_ruptured(world_pos: Vector3, fuel_kg: float)
+
+const BREACH_SPEED := 18.0
+const CRUSH_GLASS := 1.5e5
+const CRUSH_CONCRETE := 3.5e5
+const CRUSH_BRICK := 2.0e5
+const CRUSH_SHED := 0.6e5
+## Energy (J per m^3 of building) that brings a breached building down.
+const COLLAPSE_ENERGY := 1500.0
+const COLLAPSE_TIME := 3.5
+## Rubble heap height as a share of the building's.
+const RUBBLE_SHARE := 0.14
+const TREE_ENERGY := 4.0e4
+const TREE_SPEED := 6.0
+const TREE_FALL_TIME := 1.6
+const TANK_SPEED := 12.0
+const TANK_FUEL := 12000.0
+const BUILDING_CELL := 100.0
+const TREE_CELL := 40.0
+
+## The world's damage model (one world at a time), for the aircraft to find.
+static var current: WorldDamage
+
+# Buildings.
+var _b_aabb: Array[AABB] = []
+var _b_boxes: Array[PackedInt32Array] = []
+var _b_bodies: Array = []
+var _b_pressure: PackedFloat32Array = PackedFloat32Array()
+var _b_color: PackedColorArray = PackedColorArray()
+## 0 intact, 1 breached, 2 collapsing/collapsed.
+var _b_state: PackedByteArray = PackedByteArray()
+var _b_absorbed: PackedFloat32Array = PackedFloat32Array()
+var _b_grid: Dictionary = {}
+var _b_top: float = 0.0
+var _boxes: MultiMesh
+## Pristine transforms and colours of every box touched, for the replay.
+var _box_saved: Dictionary = {}
+# Collapse animations: building id -> seconds since it started.
+var _collapsing: Dictionary = {}
+
+# Trees.
+var _t_mm: Array[MultiMesh] = []
+var _t_index: PackedInt32Array = PackedInt32Array()
+var _t_xf: Array[Transform3D] = []
+var _t_offset: PackedVector3Array = PackedVector3Array()
+var _t_height: PackedFloat32Array = PackedFloat32Array()
+var _t_scale: PackedFloat32Array = PackedFloat32Array()
+var _t_down: PackedByteArray = PackedByteArray()
+var _t_grid: Dictionary = {}
+# Falling trees: tree id -> [seconds, fall direction].
+var _falling: Dictionary = {}
+
+# Tanks: world AABB, ruptured flag.
+var _tank_aabb: Array[AABB] = []
+var _tank_hit: PackedByteArray = PackedByteArray()
+
+## Set by the CrashRecorder: records collapses and falls for the replay.
+var record: Callable
+## Counts for the crash report.
+var buildings_collapsed: int = 0
+var trees_felled: int = 0
+var tanks_ruptured: int = 0
+
+var _part_box := AABB()
+# Parts inside each breached building this tick: building id -> Array of
+# [part, world box]. Crushed together, so a part in the hole another one
+# ahead of it has already punched gets only SHADOWED of the resistance.
+var _inside: Dictionary = {}
+var _seen: Dictionary = {}
+## Share of the crushing resistance on a part directly behind another one
+## in the same building (it follows through the hole, ploughing debris).
+const SHADOWED := 0.2
+
+
+func _enter_tree() -> void:
+	current = self
+
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
+
+
+# ------------------------------------------------------------ registration
+
+## A city building: its boxes in the buildings MultiMesh, its colliders (may
+## be empty), its world bounds and its crush pressure (Pa).
+func add_building(boxes: PackedInt32Array, bodies: Array, bounds: AABB, pressure: float, color: Color) -> void:
+	var id := _b_aabb.size()
+	_b_aabb.append(bounds)
+	_b_boxes.append(boxes)
+	_b_bodies.append(bodies)
+	_b_pressure.append(pressure)
+	_b_color.append(color)
+	_b_state.append(0)
+	_b_absorbed.append(0.0)
+	_b_top = maxf(_b_top, bounds.end.y)
+	_grid_insert(_b_grid, bounds, BUILDING_CELL, id)
+
+
+## Adds box `index` to the building registered last (a mast on its roof).
+func attach_box(index: int) -> void:
+	var boxes := _b_boxes[_b_boxes.size() - 1]
+	boxes.append(index)
+	_b_boxes[_b_boxes.size() - 1] = boxes
+
+
+func set_box_multimesh(mm: MultiMesh) -> void:
+	_boxes = mm
+
+
+## One tree: its MultiMesh, instance index, the instance transform, the
+## MultiMesh node's offset, its height (m) and size scale.
+func add_tree(mm: MultiMesh, index: int, xf: Transform3D, offset: Vector3, height: float, scale: float) -> void:
+	var id := _t_mm.size()
+	_t_mm.append(mm)
+	_t_index.append(index)
+	_t_xf.append(xf)
+	_t_offset.append(offset)
+	_t_height.append(height)
+	_t_scale.append(scale)
+	_t_down.append(0)
+	var p := xf.origin + offset
+	_grid_insert(_t_grid, AABB(p, Vector3.ZERO), TREE_CELL, id)
+
+
+func add_tank(bounds: AABB) -> void:
+	_tank_aabb.append(bounds)
+	_tank_hit.append(0)
+
+
+static func _grid_insert(grid: Dictionary, bounds: AABB, cell: float, id: int) -> void:
+	var x0 := floori(bounds.position.x / cell)
+	var x1 := floori(bounds.end.x / cell)
+	var z0 := floori(bounds.position.z / cell)
+	var z1 := floori(bounds.end.z / cell)
+	for x: int in range(x0, x1 + 1):
+		for z: int in range(z0, z1 + 1):
+			var key := Vector2i(x, z)
+			if not grid.has(key):
+				grid[key] = PackedInt32Array()
+			var list: PackedInt32Array = grid[key]
+			list.append(id)
+			grid[key] = list
+
+
+func building_count() -> int:
+	return _b_aabb.size()
+
+
+func tree_count() -> int:
+	return _t_mm.size()
+
+
+## World bounds of building `id` (for tests and tools).
+func building_bounds(id: int) -> AABB:
+	return _b_aabb[id]
+
+
+func building_state(id: int) -> int:
+	return _b_state[id]
+
+
+func building_has_collider(id: int) -> bool:
+	return not (_b_bodies[id] as Array).is_empty()
+
+
+func tank_bounds(i: int) -> AABB:
+	return _tank_aabb[i]
+
+
+# ------------------------------------------------------------- interaction
+
+## Called by the aircraft every physics tick, after the structure monitor
+## has read last tick's forces and before this tick's are applied.
+func interact(aircraft: Aircraft, dt: float) -> void:
+	_inside.clear()
+	for part: AircraftPart in aircraft.parts:
+		if part.sleeping:
+			continue
+		var origin := part.xf.origin
+		var reach := part.hull_aabb.size.length() * 0.5 + 2.0
+		if origin.y - reach > maxf(_b_top, 30.0):
+			continue
+		var v := part.lin_vel
+		var speed_sq := v.length_squared()
+		_part_box = _world_aabb(part)
+		if origin.y - reach < 30.0 and speed_sq >= TREE_SPEED * TREE_SPEED:
+			_hit_trees(aircraft, part, v)
+			_hit_tanks(part, v)
+		if origin.y - reach < _b_top:
+			_hit_buildings(part, v, dt)
+	for id: int in _inside:
+		_crush_all(aircraft, id, _inside[id], dt)
+
+
+## The part's oriented hull box as a world-axis box.
+func _world_aabb(part: AircraftPart) -> AABB:
+	var h := part.hull_aabb
+	var xf := part.xf
+	var c := xf * h.get_center()
+	var e := h.size * 0.5
+	var b := xf.basis
+	var ext := Vector3(
+			absf(b.x.x) * e.x + absf(b.y.x) * e.y + absf(b.z.x) * e.z,
+			absf(b.x.y) * e.x + absf(b.y.y) * e.y + absf(b.z.y) * e.z,
+			absf(b.x.z) * e.x + absf(b.y.z) * e.y + absf(b.z.z) * e.z)
+	return AABB(c - ext, ext * 2.0)
+
+
+func _hit_buildings(part: AircraftPart, v: Vector3, dt: float) -> void:
+	var speed := v.length()
+	# Look one step ahead so the collider is gone before Jolt meets it.
+	var ahead := _part_box.merge(AABB(_part_box.position + v * dt * 2.0, _part_box.size))
+	var key := Vector2i(floori(_part_box.get_center().x / BUILDING_CELL), floori(_part_box.get_center().z / BUILDING_CELL))
+	_seen.clear()
+	for dx: int in range(-1, 2):
+		for dz: int in range(-1, 2):
+			var cell := Vector2i(key.x + dx, key.y + dz)
+			if not _b_grid.has(cell):
+				continue
+			var list: PackedInt32Array = _b_grid[cell]
+			for id: int in list:
+				# A building spanning several cells is listed in each of them.
+				if _seen.has(id):
+					continue
+				_seen[id] = true
+				var bounds := _b_aabb[id]
+				if _b_state[id] == 0:
+					if speed < BREACH_SPEED or not ahead.intersects(bounds):
+						continue
+					_breach(id, part, v)
+				if not _part_box.intersects(bounds):
+					continue
+				if not _inside.has(id):
+					_inside[id] = []
+				(_inside[id] as Array).append([part, _part_box])
+
+
+func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
+	_b_state[id] = 1
+	for body: Variant in _b_bodies[id]:
+		var sb := body as StaticBody3D
+		if sb != null:
+			sb.collision_layer = 0
+	var at := _b_aabb[id].get_center()
+	at = Vector3(clampf(part.xf.origin.x, _b_aabb[id].position.x, _b_aabb[id].end.x),
+			clampf(part.xf.origin.y, _b_aabb[id].position.y, _b_aabb[id].end.y),
+			clampf(part.xf.origin.z, _b_aabb[id].position.z, _b_aabb[id].end.z))
+	building_breached.emit(at, v, _b_color[id])
+
+
+## Crushing resistance on the parts inside building `id`. Each part meets
+## the building's crush pressure over its frontal area, unless another part
+## ahead of it (along its motion, overlapping it side-on) has cleared the
+## way: then it only gets SHADOWED of it.
+func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
+	var bounds := _b_aabb[id]
+	var n := entries.size()
+	for i: int in n:
+		var part: AircraftPart = entries[i][0]
+		var box: AABB = entries[i][1]
+		# Only horizontal motion is resisted: the floors in the aircraft's path
+		# are smashed, so the wreck drops through them once it stops. Resisted
+		# in all directions, a stopped wreck sank at 0.5 m/s, read as at rest
+		# and stayed hanging inside the building.
+		var v := Vector3(part.lin_vel.x, 0.0, part.lin_vel.z)
+		var speed := v.length()
+		if speed < 0.5:
+			continue
+		var overlap := box.intersection(bounds)
+		var share := overlap.get_volume() / maxf(box.get_volume(), 1.0e-3)
+		if share <= 0.0:
+			continue
+		var dir := v / speed
+		var area := _frontal_area(part, dir)
+		var radius := sqrt(area / PI)
+		var c := box.get_center()
+		var factor := 1.0
+		for j: int in n:
+			if j == i:
+				continue
+			var other: AircraftPart = entries[j][0]
+			var oc: Vector3 = (entries[j][1] as AABB).get_center()
+			var d := oc - c
+			var ahead := d.dot(dir)
+			if ahead <= 0.5:
+				continue
+			var side := (d - dir * ahead).length()
+			if side < (radius + sqrt(_frontal_area(other, dir) / PI)) * 0.7:
+				factor = SHADOWED
+				break
+		var f := _b_pressure[id] * area * factor * clampf(share * 3.0, 0.0, 1.0)
+		f = minf(f, 0.5 * part.mass * speed / dt)
+		var at := overlap.get_center()
+		part.push_force(dir * -f, at)
+		var energy := f * speed * dt
+		_b_absorbed[id] += energy
+		aircraft.obstacle_hit(part, at, dir * -f * dt, energy, speed)
+	if _b_state[id] == 1 and _b_absorbed[id] >= COLLAPSE_ENERGY * bounds.get_volume():
+		_collapse(id)
+
+
+## Area a part presents along `dir`: its hull box, 70 % filled. Wings and
+## tail surfaces are plates: the box of a swept panel with dihedral is many
+## times thicker than the panel, so their thin side counts as a tenth of
+## the middle one (about the thickness of the section). Taken from the box
+## they stopped an A320 at 140 m/s in 20 m of a concrete-framed building.
+func _frontal_area(part: AircraftPart, dir: Vector3) -> float:
+	var local := dir * part.xf.basis
+	var s := part.hull_aabb.size
+	if part.def.kind in [PartDef.Kind.WING, PartDef.Kind.STABILIZER, PartDef.Kind.FIN]:
+		var axis := s.min_axis_index()
+		var mid := s[0] + s[1] + s[2] - s[axis] - s[s.max_axis_index()]
+		s[axis] = minf(s[axis], 0.1 * mid)
+	return 0.7 * (absf(local.x) * s.y * s.z + absf(local.y) * s.x * s.z + absf(local.z) * s.x * s.y)
+
+
+func _collapse(id: int) -> void:
+	_b_state[id] = 2
+	buildings_collapsed += 1
+	_show_collapse(false, id)
+	if record.is_valid():
+		record.call(_show_collapse.bind(id))
+	building_collapsed.emit(_b_aabb[id].get_center(), _b_aabb[id].size, _b_color[id])
+
+
+## Call arguments come before bound ones: `instant` (from the recorder) first.
+func _show_collapse(instant: bool, id: int) -> void:
+	for k: int in _b_boxes[id]:
+		_save_box(k)
+	if instant:
+		_collapsing.erase(id)
+		_set_collapse(id, 1.0)
+	else:
+		_collapsing[id] = 0.0
+		set_process(true)
+
+
+func _save_box(k: int) -> void:
+	if _boxes != null and not _box_saved.has(k):
+		_box_saved[k] = [_boxes.get_instance_transform(k), _boxes.get_instance_color(k)]
+
+
+## Collapse progress `t` 0..1: the first box (the building's body) sinks to
+## a rubble heap, everything on it (tiers, roof plant) goes at once.
+func _set_collapse(id: int, t: float) -> void:
+	if _boxes == null:
+		return
+	var boxes := _b_boxes[id]
+	# Accelerating, like a progressive collapse under gravity.
+	var k := clampf(t, 0.0, 1.0)
+	k = k * k
+	var base_y := _b_aabb[id].position.y
+	for n: int in boxes.size():
+		var idx := boxes[n]
+		var saved: Array = _box_saved[idx]
+		var xf0: Transform3D = saved[0]
+		var col: Color = saved[1]
+		if n == 0:
+			var size := Vector3(xf0.basis.x.length(), xf0.basis.y.length(), xf0.basis.z.length())
+			var full := _b_aabb[id].size.y
+			var h := lerpf(full, full * RUBBLE_SHARE, k)
+			var spread := 1.0 + 0.25 * k
+			var xf := Transform3D(Basis(xf0.basis.x.normalized() * size.x * spread, Vector3(0.0, h, 0.0),
+					xf0.basis.z.normalized() * size.z * spread), Vector3(xf0.origin.x, base_y + h * 0.5, xf0.origin.z))
+			_boxes.set_instance_transform(idx, xf)
+			_boxes.set_instance_color(idx, col.lerp(Color(0.38, 0.36, 0.33), k * 0.8))
+		else:
+			# Upper tiers and roof plant fall into the heap at once.
+			_boxes.set_instance_transform(idx, Transform3D(Basis.IDENTITY.scaled(Vector3(0.001, 0.001, 0.001)),
+					Vector3(xf0.origin.x, base_y, xf0.origin.z)))
+
+
+func _hit_trees(aircraft: Aircraft, part: AircraftPart, v: Vector3) -> void:
+	if _part_box.position.y > 16.0:
+		return
+	var c := _part_box.get_center()
+	var x0 := floori((_part_box.position.x - 2.0) / TREE_CELL)
+	var x1 := floori((_part_box.end.x + 2.0) / TREE_CELL)
+	var z0 := floori((_part_box.position.z - 2.0) / TREE_CELL)
+	var z1 := floori((_part_box.end.z + 2.0) / TREE_CELL)
+	if (x1 - x0 + 1) * (z1 - z0 + 1) > 16:
+		x0 = floori(c.x / TREE_CELL) - 1
+		x1 = x0 + 2
+		z0 = floori(c.z / TREE_CELL) - 1
+		z1 = z0 + 2
+	for x: int in range(x0, x1 + 1):
+		for z: int in range(z0, z1 + 1):
+			var cell := Vector2i(x, z)
+			if not _t_grid.has(cell):
+				continue
+			var list: PackedInt32Array = _t_grid[cell]
+			for id: int in list:
+				if _t_down[id] == 1:
+					continue
+				var p := _t_xf[id].origin + _t_offset[id]
+				var r := 0.6 + 0.8 * _t_scale[id]
+				if p.x < _part_box.position.x - r or p.x > _part_box.end.x + r \
+						or p.z < _part_box.position.z - r or p.z > _part_box.end.z + r \
+						or _part_box.position.y > p.y + _t_height[id]:
+					continue
+				_fell(aircraft, part, id, p, v)
+
+
+func _fell(aircraft: Aircraft, part: AircraftPart, id: int, p: Vector3, v: Vector3) -> void:
+	_t_down[id] = 1
+	trees_felled += 1
+	var speed := v.length()
+	var s := _t_scale[id]
+	var energy := TREE_ENERGY * s * s * s
+	# Energy taken out of the part: impulse E / v against its motion (no more
+	# than a fifth of its momentum: a sapling cannot stop a fuselage).
+	var impulse := minf(energy / maxf(speed, 1.0), part.mass * speed * 0.2)
+	var at := Vector3(p.x, clampf(part.xf.origin.y, p.y + 0.5, p.y + _t_height[id] * 0.6), p.z)
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	part.push_force(v * (-impulse / maxf(speed, 1.0) / dt), at)
+	aircraft.obstacle_hit(part, at, v * (-impulse / maxf(speed, 1.0)), energy, speed)
+	var dir := Vector3(v.x, 0.0, v.z)
+	dir = dir.normalized() if dir.length_squared() > 0.01 else Vector3.FORWARD
+	_show_fall(false, id, dir)
+	if record.is_valid():
+		record.call(_show_fall.bind(id, dir))
+	tree_felled.emit(at, v, _t_height[id])
+
+
+func _show_fall(instant: bool, id: int, dir: Vector3) -> void:
+	_t_down[id] = 1
+	if instant:
+		_falling.erase(id)
+		_set_fall(id, dir, 1.0)
+	else:
+		_falling[id] = [0.0, dir]
+		set_process(true)
+
+
+## Tree `id` tipped over toward `dir` by `t` (0 standing .. 1 on the ground).
+func _set_fall(id: int, dir: Vector3, t: float) -> void:
+	var axis := Vector3.UP.cross(dir).normalized()
+	var k := clampf(t, 0.0, 1.0)
+	# Falls like a toppling pole: slow at first, fast at the end.
+	var angle := (PI * 0.5 - 0.08) * k * k
+	var xf := _t_xf[id]
+	_t_mm[id].set_instance_transform(_t_index[id], Transform3D(Basis(axis, angle) * xf.basis, xf.origin))
+
+
+func _hit_tanks(part: AircraftPart, v: Vector3) -> void:
+	if v.length() < TANK_SPEED:
+		return
+	var grown := _part_box.grow(1.0)
+	for i: int in _tank_aabb.size():
+		if _tank_hit[i] == 0 and grown.intersects(_tank_aabb[i]):
+			_tank_hit[i] = 1
+			tanks_ruptured += 1
+			var c := _tank_aabb[i].get_center()
+			tank_ruptured.emit(Vector3(c.x, _tank_aabb[i].position.y + 4.0, c.z), TANK_FUEL)
+
+
+func _process(delta: float) -> void:
+	if _collapsing.is_empty() and _falling.is_empty():
+		set_process(false)
+		return
+	for id: int in _collapsing.keys():
+		var t: float = _collapsing[id] + delta
+		_collapsing[id] = t
+		_set_collapse(id, t / COLLAPSE_TIME)
+		if t >= COLLAPSE_TIME:
+			_collapsing.erase(id)
+	for id: int in _falling.keys():
+		var entry: Array = _falling[id]
+		var t: float = entry[0] + delta
+		entry[0] = t
+		_set_fall(id, entry[1], t / TREE_FALL_TIME)
+		if t >= TREE_FALL_TIME:
+			_falling.erase(id)
+
+
+## Puts every building and tree back as built (visual only; the replay then
+## re-applies what happened before its window). Colliders stay as they are:
+## the replay does not simulate.
+func reset_visuals() -> void:
+	_collapsing.clear()
+	_falling.clear()
+	if _boxes != null:
+		for k: int in _box_saved:
+			var saved: Array = _box_saved[k]
+			_boxes.set_instance_transform(k, saved[0])
+			_boxes.set_instance_color(k, saved[1])
+	for id: int in _t_mm.size():
+		if _t_down[id] == 1:
+			_t_mm[id].set_instance_transform(_t_index[id], _t_xf[id])

@@ -33,7 +33,7 @@ const KEY := 8  # floats per key: frame, position xyz, quaternion xyzw
 ## Loose bodies (dummy limbs, debris, chunks) are keyed every Nth tick.
 const LOOSE_EVERY := 3
 
-enum EventKind { PIECE, DENT, FIRE, RESTYLE, LEAVE }
+enum EventKind { PIECE, DENT, FIRE, RESTYLE, LEAVE, ACTION }
 
 var recording: bool = false
 var playing: bool = false
@@ -70,6 +70,9 @@ var _crash_frame: int = -1
 var _stop_frame: int = -1
 
 var _first_frame: int = 0
+## Undo hooks of the world-side effects (scars, fireballs, broken buildings
+## and trees): called on rewind before their ACTION events are replayed.
+var _resets: Array[Callable] = []
 var _time: float = 0.0
 
 
@@ -105,6 +108,13 @@ func setup(aircraft: Aircraft, director: CrashDirector) -> void:
 		pool.connect(&"left_behind", _on_left_behind)
 	aircraft.crashed.connect(_on_crashed)
 	aircraft.major_impact.connect(_on_crashed)
+	director.scars.record = record_action
+	director.record = record_action
+	add_reset(director.scars.clear)
+	add_reset(director.fx.clear_fuel_fires)
+	if WorldDamage.current != null:
+		WorldDamage.current.record = record_action
+		add_reset(WorldDamage.current.reset_visuals)
 	set_physics_process(false)
 	set_process(false)
 	# Run after the aircraft and pools so each tick's final state is captured.
@@ -155,12 +165,24 @@ func _add_event(kind: EventKind, data: Variant) -> void:
 	_event_data.append(data)
 
 
+## Records a world-side effect as a timed event. `action` is called with one
+## bool, true when it is re-applied on rewind (show the end state at once)
+## and false when the replay reaches it (play it out).
+func record_action(action: Callable) -> void:
+	_add_event(EventKind.ACTION, action)
+
+
+## `reset` undoes every recorded action of one subsystem.
+func add_reset(reset: Callable) -> void:
+	_resets.append(reset)
+
+
 func _on_piece_shed(_part: AircraftPart, _piece: SkinPiece, node: MeshInstance3D, _kick: float) -> void:
 	_add_event(EventKind.PIECE, node)
 
 
 func _on_part_dented(part: AircraftPart) -> void:
-	_add_event(EventKind.DENT, [part, part.dent_slot(0), part.dent_push(0), part.dent_slot(1), part.dent_push(1)])
+	_add_event(EventKind.DENT, [part, part.dent_state()])
 
 
 func _on_fire_started(source: FireSource) -> void:
@@ -303,8 +325,10 @@ func _rewind() -> void:
 	_cursor.fill(0)
 	_event_cursor = _event_start
 	_director.fx.stop_fires()
+	for reset: Callable in _resets:
+		reset.call()
 	for part: AircraftPart in _aircraft.parts:
-		part.show_dents(Vector4.ZERO, Vector3.ZERO, Vector4.ZERO, Vector3.ZERO)
+		part.show_dents([])
 	for i: int in _event_frame.size():
 		var data: Variant = _event_data[i]
 		var before := i < _event_start
@@ -314,7 +338,7 @@ func _rewind() -> void:
 			EventKind.DENT:
 				if before:
 					var d := data as Array
-					(d[0] as AircraftPart).show_dents(d[1], d[2], d[3], d[4])
+					(d[0] as AircraftPart).show_dents(d[1])
 			EventKind.FIRE:
 				if before:
 					_director.fx.start_fire(data as FireSource)
@@ -325,6 +349,9 @@ func _rewind() -> void:
 					_restyle(data as Array)
 			EventKind.LEAVE:
 				(data as Node3D).visible = before
+			EventKind.ACTION:
+				if before:
+					(data as Callable).call(true)
 
 
 ## Jumps to `fraction` of the replay from the timeline and holds there:
@@ -399,11 +426,13 @@ func _apply(frame: float) -> void:
 				(data as MeshInstance3D).visible = false
 			EventKind.DENT:
 				var d := data as Array
-				(d[0] as AircraftPart).show_dents(d[1], d[2], d[3], d[4])
+				(d[0] as AircraftPart).show_dents(d[1])
 			EventKind.FIRE:
 				_director.fx.start_fire(data as FireSource)
 			EventKind.RESTYLE:
 				_restyle(data as Array)
 			EventKind.LEAVE:
 				(data as Node3D).visible = true
+			EventKind.ACTION:
+				(data as Callable).call(false)
 		_event_cursor += 1

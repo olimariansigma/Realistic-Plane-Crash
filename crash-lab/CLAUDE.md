@@ -28,13 +28,14 @@ All commands run from `crash-lab/` (the Godot project root).
 | `godot --headless --path . -s res://tools/gen_sounds.gd` | Regenerates `assets/sounds/*.res` (every sound in the game). |
 | `godot --headless --path . -s res://tools/gen_atlas.gd` | Repaints `assets/atlas.png`. Keep its `.import` at VRAM compression, high quality, mipmaps on. |
 | `godot --headless --path . --fixed-fps 60 -s res://tools/bench.gd -- <id>` | Simulation frame-time benchmark: cruise, crash, wreck at rest. |
+| `godot --headless --path . --fixed-fps 60 -s res://tools/belly_probe.gd -- <id> [sink] [bank]` | Gear-up belly landing on the runway and on the grass: slide, peak g, broken joints, scars. Tunes soil ploughing. |
 | `CRASHLAB_LOADS=1 godot ... -s res://tests/smoke_flight.gd -- <id>` | Same test, plus every joint's peak load ratio (also prints seat detail in `smoke_crash.gd`). |
 | `tools/export_packs.sh ["notes"]` | Exports the game as resource packs (`build/packs/crash-lab-<android\|windows\|linux>.pck`, platforms from `PACK_PLATFORMS`) plus `manifest.json`. |
 | `tools/build_launcher.sh [android] [windows] [linux]` | Exports the launcher (`../launcher/`): `launcher/build/CrashLab.apk` (same package and key as the old app, so it installs over it), `CrashLab-Windows.zip`, a Linux build for tests. Each carries the current game pack for its platform (`BUNDLE`, default "android windows"; run `export_packs.sh` first), so a fresh install plays at once, offline too. |
 | `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
 | `tools/publish_release.sh "<notes>"` | Exports packs and launcher, scans every file for keys, and pushes them to the `releases` branch of this public repo (manifest, packs named by build, installers under `launcher/`), then checks they download without a login. Commit first: the build number is the commit count. The user allowed pushes to `releases` for this. GitHub releases cannot be created from Claude's cloud sessions (HTTP 403). |
 | `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
-| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|lake\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `lake` starts it a few metres above the lake, ditching. |
+| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|lake\|city\|forest\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `lake` starts it a few metres above the lake, ditching; `city` flies it into a building at 120 m/s; `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
 Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
@@ -60,6 +61,12 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
    controls (F1 lists the keys), six more types (A321neo, A220-300, A340-600,
    757-200, 767-300ER, E190), a ray-marched cumulus deck with cloud shadows,
    weather-driven sky, lake ripples, MSAA, and Forward+ with SSAO on desktop.
+11. **Crash physics overhaul** - done: torn panels and shards fly as flat
+   plates (lift, flutter, tumbling drag, wind), four dent slots per part,
+   soil ploughing with furrows, scrapes, craters and scorch marks, fuel tanks
+   that rupture into fireballs, pool fires and burning trails, and a
+   destructible world (buildings breached and collapsed, trees felled, fuel
+   farm tanks). `tests/smoke_obstacles.gd` covers it.
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
@@ -303,9 +310,56 @@ built is marked *(planned)*.
     roll), a 2.5 m/s touchdown at ~30 %. Full aileron or a hard pull-up well
     above cruise speed will fold the wings; that is intended.
   - Deformation: the airframe is pre-fractured along its parts, and each part
-    carries two dent slots driven into the `airframe.gdshader` vertex stage.
-    Dent depth is `energy / (m g * 12)`, i.e. structure crushing at 12 g,
-    pushed along the contact impulse. No `SoftBody3D`.
+    carries four dent slots (`AircraftPart.DENT_SLOTS`, instance uniforms
+    `dent_a..d`) driven into the `airframe.gdshader` vertex stage. A new hit
+    near an old dent deepens it, otherwise it takes a free or the shallowest
+    slot. Dent depth is `energy / (m g * 12)`, i.e. structure crushing at
+    12 g, pushed along the contact impulse. No `SoftBody3D`.
+  - Debris aerodynamics (`PlateAero`): torn panels and shards are flat
+    plates. Normal force `1.2 sin(alpha)` acts at a centre of pressure that
+    moves from the quarter chord to the middle as alpha grows (that is what
+    makes them flutter and tumble), plus skin friction (Cf 0.04) and
+    rotational drag `0.019 rho A L^3 w^2`, all relative to the wind. Each
+    impulse is capped below the piece's momentum.
+  - Soil ploughing (`Aircraft._plough`): a part sliding on soft ground
+    (`World.is_soft`: not paved, not the city, not the lake) gets extra
+    friction `mu = min(0.25 + v^2/3600, 0.6)` on top of the ground's 0.7,
+    at its load-weighted ground contact point (`AircraftPart.ground_point`).
+    Measured (`tools/belly_probe.gd`): A320 belly slide 1135 m on the runway,
+    831 m on grass; 747 1283 / 931 m; F-16 779 / 441 m.
+  - Ground scars (`GroundScars`, one MultiMesh of ground quads, 256-768 by
+    quality, atlas made in code): furrows on soil, scrapes on concrete,
+    craters on impacts above 0.3 MJ (radius `0.9 cbrt(E / 0.1 MJ)`), scorch
+    under fireballs and pool fires. Decals were not used: the Mobile
+    renderer draws at most 8 per mesh.
+  - Fuel (`FuelSystem`): each tank part holds fuel. A torn-off tank or a
+    hard hit (above 22 m/s) ruptures it; the atomised share
+    (`0.2 + v/120`, at most 0.75) burns as a fireball sized by the CCPS/TNO
+    correlations (`D = 5.8 m^(1/3)`, `t = 0.45 m^(1/3)`), the rest pools and
+    burns on the ground. Ruptures within 0.25 s and 45 m merge. A torn tank
+    drains over 12 s and leaves a burning trail while it slides. No
+    ignition below 12 m/s or in water. Fireballs throw loose pieces outward
+    (`ChunkPool/DebrisPool.blast`). Particle node scale spreads particles
+    but does not enlarge the quads, so `FxPool` sets every size in metres.
+  - Destructible world (`WorldDamage`, `WorldDamage.current`): city
+    buildings, airport tanks and trees are registered at build time.
+    `interact()` runs each tick after the contacts: a part inside a building
+    takes its crushing pressure over its frontal area through `push_force`
+    (so joints break), against horizontal motion only (the wreck then drops
+    through the smashed floors), parts directly behind another one in the
+    same building get 0.2 of it, wings and tail surfaces count as plates
+    (their hull box is several times thicker than the panel), and the building collapses after absorbing
+    1500 J per cubic metre (sinks to a rubble heap in dust). Above 18 m/s
+    the box collider is switched off (breached) and the aircraft goes in;
+    slower it is a wall. Pressures: shed 0.06, glass 0.15, brick 0.2,
+    concrete 0.35 MPa. Measured: an A320 at 140 m/s stops about 25 m into a
+    concrete-framed building (~25 g) and brings it down. Trees fall (topple 1.6 s) for 40 kJ x scale^3;
+    tanks rupture above 12 m/s into 12 t of burning fuel. A building that
+    spans several grid cells must be counted once per part (`_seen`): it
+    was found four times and stopped an A320 dead.
+  - Replay of all of this: `CrashRecorder` stores visual changes as ACTION
+    events (a Callable taking `instant: bool`); resets registered with
+    `add_reset` clear scars, fires and world damage on rewind.
   - `DebrisPool`: fixed set of fragment bodies, oldest recycled first, frozen
     to static with collisions off 0.6 s after they stop. `FxPool`: pooled
     fire/smoke/dust emitters. `CrashDirector` maps structural events to both
@@ -659,6 +713,13 @@ Made without asking, per the brief. Revisit if they stop fitting.
 - **Never joint a frozen body to a moving one.** Dormant FRED limbs are
   frozen; their joints are created unwired and only get node paths in
   `Fred.activate()`. Wired earlier, the belt would pin the fuselage in place.
+
+- **A MultiMesh edited at run time must not be physics-interpolated.** The
+  world's tree and building MultiMeshes inherited interpolation; the first
+  `set_instance_transform` from `_process` (a falling tree) left every
+  other instance in the tile with a zero transform and colour, so the
+  forest vanished and the felled trees turned black. Their instances have
+  `PHYSICS_INTERPOLATION_MODE_OFF`.
 
 - **`WorldMeshBuilder.blob()` faces must wind clockwise seen from above.**
   It emitted them counter-clockwise, so the lake was back-face culled and

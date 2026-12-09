@@ -13,8 +13,12 @@ global uniform float cutaway_amount;
 instance uniform float cut_plane_x = 0.0;
 instance uniform vec4 dent_a = vec4(0.0);
 instance uniform vec4 dent_b = vec4(0.0);
+instance uniform vec4 dent_c = vec4(0.0);
+instance uniform vec4 dent_d = vec4(0.0);
 instance uniform vec3 dent_a_push = vec3(0.0);
 instance uniform vec3 dent_b_push = vec3(0.0);
+instance uniform vec3 dent_c_push = vec3(0.0);
+instance uniform vec3 dent_d_push = vec3(0.0);
 instance uniform float scorch = 0.0;
 // Unused here; declared so a node can switch between the skin and the
 // structure material without losing its parameters.
@@ -39,6 +43,8 @@ void vertex() {
 	float weight = 0.0;
 	vec3 p = crumple(VERTEX, dent_a, dent_a_push, weight);
 	p = crumple(p, dent_b, dent_b_push, weight);
+	p = crumple(p, dent_c, dent_c_push, weight);
+	p = crumple(p, dent_d, dent_d_push, weight);
 	VERTEX = p;
 	dent_weight = clamp(weight, 0.0, 1.0);
 }

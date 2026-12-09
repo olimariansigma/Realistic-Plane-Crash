@@ -1,7 +1,9 @@
 extends SceneTree
 ## Developer tool: renders the flight scene offscreen and saves a PNG.
 ## Needs a display and a Vulkan driver; on a headless box use Xvfb + lavapipe:
-##   xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway|air|approach|dive|lake|hangar> <seconds> <out.png> [cam_mode] [yaw] [pitch] [zoom]
+## city flies into a city building at 120 m/s, forest skims a forest at 90 m/s.
+## CRASHLAB_SHOT_EVERY=<s> also saves <out>_NN.png every <s> seconds on the way.
+##   xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway|air|approach|dive|lake|city|forest|hangar> <seconds> <out.png> [cam_mode] [yaw] [pitch] [zoom]
 
 var _scene: FlightScene
 var _t := 0.0
@@ -11,6 +13,7 @@ var _started := false
 var _frames_after := 0
 var _hangar: Node
 var _cut_sent := false
+var _seq := 0
 
 
 func _process(delta: float) -> bool:
@@ -20,7 +23,7 @@ func _process(delta: float) -> bool:
 		var game := GameState.instance()
 		game.selected_id = args[0] if args.size() > 0 else "abius_a320"
 		var mode: String = args[1] if args.size() > 1 else "runway"
-		game.start_mode = GameState.StartMode.AIRBORNE if mode in ["air", "dive"] else (
+		game.start_mode = GameState.StartMode.AIRBORNE if mode in ["air", "dive", "city", "forest"] else (
 				GameState.StartMode.APPROACH if mode == "approach" else (
 				GameState.StartMode.DITCHING if mode == "lake" else GameState.StartMode.RUNWAY))
 		_seconds = float(args[2]) if args.size() > 2 else 1.0
@@ -38,6 +41,29 @@ func _process(delta: float) -> bool:
 			var v := _scene.def.v_cruise * 0.75
 			_scene.aircraft.teleport(Transform3D(basis, World.RUNWAY_START + Vector3(0.0, 120.0, -300.0)),
 					basis * Vector3(0.0, 0.0, -v))
+		if mode == "city":
+			# Level, at mid-height, into the first mid-rise building from the west.
+			var damage: WorldDamage = _scene.world.damage
+			for i in damage.building_count():
+				var b := damage.building_bounds(i)
+				if b.size.y < 25.0 or b.size.y > 60.0:
+					continue
+				var at := Vector3(b.position.x - 260.0, b.size.y * 0.4, b.get_center().z)
+				var lane := AABB(at - Vector3(0.0, 10.0, 20.0), Vector3(255.0, 20.0, 40.0))
+				var clear := true
+				for j in damage.building_count():
+					if j != i and damage.building_bounds(j).intersects(lane):
+						clear = false
+				if not clear:
+					continue
+				var basis := Basis(Vector3.UP, -PI * 0.5)
+				_scene.aircraft.teleport(Transform3D(basis, at), Vector3(120.0, 0.0, 0.0))
+				break
+		if mode == "forest":
+			var basis := Basis(Vector3.UP, -PI * 0.5)
+			var at := Vector3(-1320.0, _scene.def.ground_clearance + 8.0, -800.0)
+			_scene.aircraft.teleport(Transform3D(basis, at), Vector3(90.0, 0.0, 0.0))
+			_scene.aircraft.controls.throttle = 0.7
 		if mode == "lake":
 			# Ditching, a few metres above the lake heading west along it: the
 			# hull meets the water about a second in.
@@ -64,6 +90,10 @@ func _process(delta: float) -> bool:
 			_scene.camera_rig._pitch = float(args[6])
 		if args.size() > 7:
 			_scene.camera_rig._zoom = float(args[7])
+	var every := float(OS.get_environment("CRASHLAB_SHOT_EVERY")) if OS.has_environment("CRASHLAB_SHOT_EVERY") else 0.0
+	if every > 0.0 and _t < _seconds and _t >= every * float(_seq + 1):
+		_seq += 1
+		root.get_texture().get_image().save_png(_out.get_basename() + "_%02d.png" % _seq)
 	if _t >= _seconds:
 		_frames_after += 1
 		if _frames_after == 3:

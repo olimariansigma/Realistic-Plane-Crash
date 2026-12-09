@@ -14,6 +14,22 @@ const SCRAPE_SLOTS := 4
 const SCRAPE_HOLD := 6
 
 var max_fires: int = 0
+## Fuel fireballs: flame and smoke emitters sized to a unit-diameter ball
+## and scaled to each fireball, plus a light for the flash.
+var _ball_flame: Array[GPUParticles3D] = []
+var _ball_smoke: Array[GPUParticles3D] = []
+var _ball_light: Array[OmniLight3D] = []
+var _ball_age: PackedFloat32Array = PackedFloat32Array()
+var _ball_life: PackedFloat32Array = PackedFloat32Array()
+var _ball_size: PackedFloat32Array = PackedFloat32Array()
+var _ball_pos: PackedVector3Array = PackedVector3Array()
+var _ball_vel: PackedVector3Array = PackedVector3Array()
+var _ball_next: int = 0
+## Burning fuel on the ground (spills and the trail of a leaking tank).
+var _pool_fire: Array[GPUParticles3D] = []
+var _pool_smoke: Array[GPUParticles3D] = []
+var _pool_next: int = 0
+var _pools_used: int = 0
 var _fire: Array[GPUParticles3D] = []
 var _smoke: Array[GPUParticles3D] = []
 var _fire_source: Array[FireSource] = []
@@ -81,6 +97,44 @@ func setup(quality: int) -> void:
 		dust.emitting = false
 		add_child(dust)
 		_dust.append(dust)
+	var balls: int = [1, 2, 3][clampi(quality, 0, 2)]
+	for i: int in balls:
+		var flame := _make_emitter("Fireball%d" % i, int(48.0 * density), 4.0, _ball_process(), _billboard(false), 0.42)
+		flame.one_shot = true
+		flame.explosiveness = 0.7
+		flame.emitting = false
+		add_child(flame)
+		_ball_flame.append(flame)
+		var smoke := _make_emitter("FireballSmoke%d" % i, int(40.0 * density), 14.0, _ball_smoke_process(),
+				_billboard(false), 0.55)
+		smoke.one_shot = true
+		smoke.explosiveness = 0.55
+		smoke.emitting = false
+		add_child(smoke)
+		_ball_smoke.append(smoke)
+		var light := OmniLight3D.new()
+		light.name = "FireballLight%d" % i
+		light.light_color = Color(1.0, 0.55, 0.22)
+		light.shadow_enabled = false
+		light.visible = false
+		add_child(light)
+		_ball_light.append(light)
+	_ball_age.resize(balls)
+	_ball_age.fill(-1.0)
+	_ball_life.resize(balls)
+	_ball_size.resize(balls)
+	_ball_pos.resize(balls)
+	_ball_vel.resize(balls)
+	var pools: int = [3, 6, 10][clampi(quality, 0, 2)]
+	for i: int in pools:
+		var fire := _make_emitter("PoolFire%d" % i, int(26.0 * density), 0.9, _fire_process(), _billboard(true), 1.3)
+		fire.emitting = false
+		add_child(fire)
+		_pool_fire.append(fire)
+		var smoke := _make_emitter("PoolSmoke%d" % i, int(14.0 * density), 5.0, _smoke_process(), _billboard(false), 2.8)
+		smoke.emitting = false
+		add_child(smoke)
+		_pool_smoke.append(smoke)
 	for i: int in SPLASH_COUNT:
 		var splash := _make_emitter("Splash%d" % i, int(40.0 * density), 2.6, _splash_process(), _billboard(false), 3.0)
 		splash.one_shot = true
@@ -92,8 +146,14 @@ func setup(quality: int) -> void:
 
 ## Leans the smoke columns and dust downwind. `wind` is the mean wind near
 ## the ground (m/s, world frame).
+var _drift := Vector3.ZERO
+
+
 func set_wind(wind: Vector3) -> void:
 	var drift := Vector3(wind.x, 0.0, wind.z) * 0.35
+	_drift = drift
+	for smoke: GPUParticles3D in _pool_smoke:
+		(smoke.process_material as ParticleProcessMaterial).gravity = Vector3(1.2, 1.5, 0.4) * 0.3 + drift + Vector3(0.0, 1.1, 0.0)
 	for smoke: GPUParticles3D in _smoke:
 		(smoke.process_material as ParticleProcessMaterial).gravity = Vector3(1.2, 1.5, 0.4) * 0.3 + drift + Vector3(0.0, 1.1, 0.0)
 	for dust: GPUParticles3D in _dust:
@@ -107,8 +167,11 @@ func start_fire(source: FireSource) -> void:
 	_fires_used += 1
 	_fire_source[i] = source
 	var scale := 0.7 + source.intensity * 1.3
+	# Node scale spreads the particles; the quads are sized to match.
 	_fire[i].scale = Vector3(scale, scale, scale)
 	_smoke[i].scale = Vector3(scale, scale, scale)
+	(_fire[i].draw_pass_1 as QuadMesh).size = Vector2(1.5, 1.5) * scale
+	(_smoke[i].draw_pass_1 as QuadMesh).size = Vector2(3.2, 3.2) * scale
 	var pos := source.world_position()
 	_fire[i].global_position = pos
 	_smoke[i].global_position = pos
@@ -127,6 +190,94 @@ func stop_fires() -> void:
 	_fires_used = 0
 
 
+## A fuel fireball of `kg` kilograms at `pos`, carried on at `velocity`
+## (FuelSystem gives the size law).
+func fireball(pos: Vector3, velocity: Vector3, kg: float) -> void:
+	if _ball_flame.is_empty():
+		return
+	var i := _ball_next
+	_ball_next = (_ball_next + 1) % _ball_flame.size()
+	var d := FuelSystem.fireball_diameter(kg)
+	var t := clampf(FuelSystem.fireball_duration(kg), 1.2, 9.0)
+	_ball_age[i] = 0.0
+	_ball_life[i] = t
+	_ball_size[i] = d
+	_ball_pos[i] = pos
+	_ball_vel[i] = velocity
+	var flame := _ball_flame[i]
+	var smoke := _ball_smoke[i]
+	# Everything in world units: an emitter's node scale spreads its
+	# particles but does not enlarge them, nor scale gravity. The ball grows
+	# to full size in about a third of its life and rises as it burns.
+	var fm := flame.process_material as ParticleProcessMaterial
+	fm.emission_sphere_radius = 0.18 * d
+	fm.initial_velocity_min = 0.6 * d / t
+	fm.initial_velocity_max = 1.7 * d / t
+	fm.damping_min = 0.8 * d / (t * t)
+	fm.damping_max = 1.6 * d / (t * t)
+	fm.gravity = Vector3(0.0, 1.6 * d / (t * t), 0.0)
+	flame.lifetime = t
+	(flame.draw_pass_1 as QuadMesh).size = Vector2(0.42, 0.42) * d
+	flame.visibility_aabb = AABB(Vector3(-2.0, -0.5, -2.0) * d, Vector3(4.0, 5.0, 4.0) * d)
+	var sm := smoke.process_material as ParticleProcessMaterial
+	sm.emission_sphere_radius = 0.3 * d
+	sm.initial_velocity_min = 0.3 * d / t
+	sm.initial_velocity_max = 0.8 * d / t
+	sm.damping_min = 0.1 * d / (t * t)
+	sm.damping_max = 0.3 * d / (t * t)
+	sm.gravity = Vector3(_drift.x, 2.2 * d / (t * t) + 1.0, _drift.z)
+	smoke.lifetime = t * 3.0
+	(smoke.draw_pass_1 as QuadMesh).size = Vector2(0.55, 0.55) * d
+	smoke.visibility_aabb = AABB(Vector3(-3.0, -0.5, -3.0) * d, Vector3(6.0, 9.0, 6.0) * d)
+	for e: GPUParticles3D in [flame, smoke]:
+		e.global_position = pos
+		e.restart()
+		e.emitting = true
+	var light := _ball_light[i]
+	light.omni_range = d * 2.5
+	light.global_position = pos + Vector3(0.0, d * 0.3, 0.0)
+	light.visible = true
+
+
+## Burning fuel on the ground at `pos`: a pool of `kg` kilograms, spread
+## about 2 cm deep (radius sqrt(V / (pi 0.02 m))).
+func pool_fire(pos: Vector3, kg: float) -> void:
+	if _pool_fire.is_empty() or _on_water(pos, 2.0):
+		return
+	var i := _pool_next
+	_pool_next = (_pool_next + 1) % _pool_fire.size()
+	_pools_used = mini(_pools_used + 1, _pool_fire.size())
+	var r := sqrt(kg / 800.0 / (PI * 0.02))
+	var s := clampf(r * 0.45, 0.8, 4.0)
+	var fire := _pool_fire[i]
+	var smoke := _pool_smoke[i]
+	(fire.draw_pass_1 as QuadMesh).size = Vector2(1.3, 1.3) * s
+	(smoke.draw_pass_1 as QuadMesh).size = Vector2(2.8, 2.8) * s
+	for e: GPUParticles3D in [fire, smoke]:
+		e.scale = Vector3(s, s, s)
+		e.global_position = Vector3(pos.x, 0.3, pos.z)
+		e.restart()
+		e.emitting = true
+
+
+## Puts out every fireball and burning pool (the replay re-lights them).
+func clear_fuel_fires() -> void:
+	for i: int in _ball_flame.size():
+		_ball_flame[i].emitting = false
+		_ball_smoke[i].emitting = false
+		_ball_light[i].visible = false
+		_ball_age[i] = -1.0
+	for i: int in _pool_fire.size():
+		_pool_fire[i].emitting = false
+		_pool_smoke[i].emitting = false
+	_pools_used = 0
+
+
+## Burning pools on the ground right now.
+func pool_fires() -> int:
+	return _pools_used
+
+
 func burst_dust(pos: Vector3, size: float) -> void:
 	if _on_water(pos, 3.0):
 		burst_splash(pos, size * 1.4)
@@ -134,8 +285,9 @@ func burst_dust(pos: Vector3, size: float) -> void:
 	var dust := _dust[_dust_next]
 	_dust_next = (_dust_next + 1) % DUST_COUNT
 	dust.global_position = pos
-	var s := clampf(size, 0.5, 4.0)
+	var s := clampf(size, 0.5, 7.0)
 	dust.scale = Vector3(s, s, s)
+	(dust.draw_pass_1 as QuadMesh).size = Vector2(3.2, 3.2) * s
 	dust.restart()
 	dust.emitting = true
 
@@ -147,6 +299,7 @@ func burst_splash(pos: Vector3, size: float) -> void:
 	splash.global_position = Vector3(pos.x, Lake.SURFACE_Y + 0.3, pos.z)
 	var s := clampf(size, 0.8, 5.0)
 	splash.scale = Vector3(s, s, s)
+	(splash.draw_pass_1 as QuadMesh).size = Vector2(3.0, 3.0) * s
 	splash.restart()
 	splash.emitting = true
 
@@ -189,7 +342,25 @@ func active_fires() -> int:
 	return _fires_used
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	for i: int in _ball_age.size():
+		if _ball_age[i] < 0.0:
+			continue
+		_ball_age[i] += delta
+		var t := _ball_age[i]
+		var life := _ball_life[i]
+		# The burning cloud carries on with the spray's momentum for a moment.
+		var carry := _ball_vel[i] * (0.35 * (1.0 - exp(-t * 2.0)) / 2.0)
+		var at := _ball_pos[i] + carry
+		at.y = maxf(at.y, 1.0)
+		_ball_flame[i].global_position = at
+		var light := _ball_light[i]
+		var k := clampf(1.0 - t / (life * 1.1), 0.0, 1.0)
+		light.light_energy = 14.0 * k * k * (0.85 + 0.15 * sin(t * 37.0))
+		light.global_position = at + Vector3(0.0, _ball_size[i] * (0.3 + 0.5 * t / life), 0.0)
+		if t > life * 1.1:
+			light.visible = false
+			_ball_age[i] = -1.0
 	for k: int in SCRAPE_SLOTS:
 		if _scrape_frames[k] > 0:
 			_scrape_frames[k] -= 1
@@ -305,6 +476,46 @@ func _fire_process() -> ParticleProcessMaterial:
 	m.color_ramp = _ramp(
 			[Color(1.0, 0.85, 0.45, 0.0), Color(1.0, 0.55, 0.12, 0.55), Color(0.8, 0.2, 0.03, 0.4), Color(0.2, 0.03, 0.0, 0.0)],
 			[0.0, 0.15, 0.6, 1.0])
+	return m
+
+
+## Fireball flame (sizes, velocities and gravity are set per fireball from
+## its diameter and duration). Blended, not additive: dozens of overlapping
+## additive quads burned out to a white blob. Yellow core, orange, then soot.
+func _ball_process() -> ParticleProcessMaterial:
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 0.18
+	m.direction = Vector3.UP
+	m.spread = 180.0
+	m.damping_min = 0.1
+	m.damping_max = 0.3
+	m.scale_min = 0.7
+	m.scale_max = 1.4
+	m.scale_curve = _scale_curve([Vector2(0.0, 0.35), Vector2(0.25, 1.0), Vector2(1.0, 0.75)])
+	m.color_ramp = _ramp(
+			[Color(1.0, 0.92, 0.62, 0.95), Color(1.0, 0.58, 0.14, 0.92), Color(0.75, 0.22, 0.04, 0.8),
+				Color(0.16, 0.07, 0.04, 0.6), Color(0.06, 0.05, 0.04, 0.0)],
+			[0.0, 0.25, 0.55, 0.8, 1.0])
+	return m
+
+
+## The black mushroom of smoke a fuel fireball leaves.
+func _ball_smoke_process() -> ParticleProcessMaterial:
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 0.3
+	m.direction = Vector3.UP
+	m.spread = 60.0
+	m.damping_min = 0.05
+	m.damping_max = 0.15
+	m.scale_min = 0.8
+	m.scale_max = 1.5
+	m.scale_curve = _scale_curve([Vector2(0.0, 0.5), Vector2(0.3, 1.0), Vector2(1.0, 2.2)])
+	m.color_ramp = _ramp(
+			[Color(0.05, 0.045, 0.04, 0.0), Color(0.06, 0.055, 0.05, 0.75), Color(0.16, 0.15, 0.14, 0.45),
+				Color(0.3, 0.3, 0.3, 0.0)],
+			[0.0, 0.1, 0.55, 1.0])
 	return m
 
 

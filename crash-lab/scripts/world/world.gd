@@ -21,6 +21,22 @@ static func is_paved(pos: Vector3) -> bool:
 	return absf(pos.x - RUNWAY_START.x) < RUNWAY_WIDTH * 0.5 \
 			and pos.z < RUNWAY_START.z + 100.0 and pos.z > far_end
 
+## Soil that a sliding hull ploughs into: not the runway, the city's streets
+## and lots, or the lake.
+static func is_soft(pos: Vector3) -> bool:
+	if is_paved(pos):
+		return false
+	var cx := pos.x - WorldCity.ORIGIN.x
+	var cz := WorldCity.ORIGIN.y - pos.z
+	if cx > 0.0 and cx < float(WorldCity.COLS) * WorldCity.PITCH and cz > 0.0 \
+			and cz < float(WorldCity.ROWS) * WorldCity.PITCH:
+		return false
+	return Lake.depth_at(pos.x, pos.z) <= 0.0
+
+## Render layer of the ground surfaces (terrain, runway, paved areas, city
+## ground): the only things crash scars (GroundScars decals) are drawn on.
+const RENDER_GROUND := 2
+
 ## Cloud deck: base and top heights (m), and the ray-march steps per
 ## quality tier (see clouds.gdshader).
 const CLOUD_BASE := 1500.0
@@ -39,6 +55,8 @@ var _cloud_cover := 0.2
 var _cloud_drift := Vector2.ZERO
 
 var _colliders: WorldColliders
+## Buildings, trees and tanks that an aircraft can wreck.
+var damage: WorldDamage
 var _forests: Array[Vector4] = []
 
 
@@ -47,6 +65,9 @@ func _ready() -> void:
 	phys.friction = 0.7
 	phys.bounce = 0.0
 	_colliders = WorldColliders.new(self, phys)
+	damage = WorldDamage.new()
+	damage.name = "Damage"
+	add_child(damage)
 	_build_sky()
 	_build_clouds()
 	var trees := WorldTrees.new()
@@ -54,13 +75,13 @@ func _ready() -> void:
 	_plan_forests()
 	_build_ground()
 	_build_runway()
-	WorldAirport.new().build(self, _colliders, boxes)
-	WorldCity.new().build(self, _colliders, boxes, trees)
+	WorldAirport.new().build(self, _colliders, boxes, damage)
+	WorldCity.new().build(self, _colliders, boxes, trees, damage)
 	_build_lake()
 	_build_ridge()
 	_scatter_trees(trees)
-	boxes.build(self)
-	trees.build(self)
+	damage.set_box_multimesh(boxes.build(self))
+	trees.build(self, damage)
 
 
 ## Applies the graphics quality tier (0 low, 1 medium, 2 high).
@@ -253,6 +274,7 @@ func _build_ground() -> void:
 	mat.set_shader_parameter(&"forest_count", _forests.size())
 	var mi := MeshInstance3D.new()
 	mi.name = "GroundMesh"
+	mi.layers = 1 | RENDER_GROUND
 	mi.mesh = mesh
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -267,6 +289,7 @@ func _build_runway() -> void:
 	mat.set_shader_parameter(&"size_m", Vector2(RUNWAY_WIDTH, RUNWAY_LENGTH))
 	var mi := MeshInstance3D.new()
 	mi.name = "Runway"
+	mi.layers = 1 | RENDER_GROUND
 	mi.mesh = mesh
 	mi.material_override = mat
 	mi.position = RUNWAY_START + Vector3(0.0, 0.03, 100.0 - RUNWAY_LENGTH * 0.5)

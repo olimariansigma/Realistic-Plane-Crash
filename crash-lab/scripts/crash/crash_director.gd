@@ -35,6 +35,9 @@ var aircraft: Aircraft
 var debris: DebrisPool
 var chunks: ChunkPool
 var fx: FxPool
+var scars: GroundScars
+## Set by the CrashRecorder: records world-side effects for the replay.
+var record: Callable
 var crash_active: bool = false
 var settled: bool = false
 ## Seconds since the crash began.
@@ -78,14 +81,28 @@ func setup(target: Aircraft, quality: int, max_debris: int) -> void:
 	fx.name = "Fx"
 	add_child(fx)
 	fx.setup(quality)
+	scars = GroundScars.new()
+	scars.name = "Scars"
+	add_child(scars)
+	scars.setup(aircraft, quality)
 	if not aircraft.weather.is_calm():
 		fx.set_wind(aircraft.weather.mean_at(20.0))
+		chunks.wind = aircraft.weather.mean_at(5.0)
+		debris.wind = chunks.wind
 	aircraft.part_detached.connect(_on_part_detached)
 	aircraft.part_impacted.connect(_on_part_impacted)
 	aircraft.part_cracked.connect(_on_part_cracked)
 	aircraft.tyre_burst.connect(_on_tyre_burst)
 	aircraft.fire_started.connect(_on_fire_started)
 	aircraft.crashed.connect(_on_crashed)
+	aircraft.fireball.connect(_on_fireball)
+	aircraft.fuel_spilled.connect(_on_fuel_spilled)
+	var damage := WorldDamage.current
+	if damage != null:
+		damage.building_breached.connect(_on_building_breached)
+		damage.building_collapsed.connect(_on_building_collapsed)
+		damage.tree_felled.connect(_on_tree_felled)
+		damage.tank_ruptured.connect(_on_tank_ruptured)
 	_occupied.resize(aircraft.parts.size())
 	_occupied.fill(0)
 	for seat: Seat in aircraft.cabin.seats:
@@ -209,6 +226,65 @@ func _sample_scrapes() -> void:
 			v.y = 0.0
 			fx.set_scrape(slot, gear.contact, v, clampf(gear.ground_speed / 60.0, 0.2, 0.8))
 			slot += 1
+
+
+func _on_fireball(pos: Vector3, velocity: Vector3, kg: float) -> void:
+	_show_fireball(false, pos, velocity, kg)
+	var d := FuelSystem.fireball_diameter(kg)
+	var blast_dv := clampf(pow(kg, 1.0 / 3.0) * 0.5, 2.0, 9.0)
+	chunks.blast(pos, d * 0.7, blast_dv)
+	debris.blast(pos, d * 0.7, blast_dv)
+	if pos.y - aircraft.ground_y < d * 0.5:
+		scars.scorch(Vector3(pos.x, 0.0, pos.z), d * 0.3)
+	if record.is_valid():
+		record.call(_show_fireball.bind(pos, velocity, kg))
+
+
+## Call arguments come before bound ones: `instant` (from the recorder) first.
+func _show_fireball(instant: bool, pos: Vector3, velocity: Vector3, kg: float) -> void:
+	if not instant:
+		fx.fireball(pos, velocity, kg)
+
+
+## An aircraft punching into a building: masonry and glass burst out
+## around the hole.
+func _on_building_breached(pos: Vector3, velocity: Vector3, color: Color) -> void:
+	debris.spawn_burst(pos, velocity * 0.35, 9.0, 6, color)
+	fx.burst_dust(pos, 4.5)
+
+
+## A building coming down: dust boiling out at the foot and along its height.
+func _on_building_collapsed(center: Vector3, size: Vector3, color: Color) -> void:
+	var foot := Vector3(center.x, 2.0, center.z)
+	fx.burst_dust(foot, 7.0)
+	fx.burst_dust(foot + Vector3(size.x * 0.4, size.y * 0.25, 0.0), 6.0)
+	fx.burst_dust(foot + Vector3(-size.x * 0.4, size.y * 0.45, size.z * 0.3), 6.0)
+	debris.spawn_burst(center, Vector3.ZERO, 8.0, 6, color.darkened(0.2))
+
+
+## A tree snapped by the aircraft: splinters and leaves.
+func _on_tree_felled(pos: Vector3, velocity: Vector3, height: float) -> void:
+	if fx != null and randf() < 0.35:
+		debris.spawn_burst(pos + Vector3(0.0, height * 0.5, 0.0), velocity * 0.3, 4.0, 1, Color(0.16, 0.3, 0.12))
+		fx.burst_dust(pos, 1.0)
+
+
+## A fuel-farm tank torn open: a share of its fuel goes up as a fireball,
+## the rest burns in the bund.
+func _on_tank_ruptured(pos: Vector3, kg: float) -> void:
+	_on_fireball(pos, Vector3.ZERO, kg * 0.35)
+	_on_fuel_spilled(pos, kg * 0.65)
+
+
+func _on_fuel_spilled(pos: Vector3, kg: float) -> void:
+	_show_pool(false, pos, kg)
+	scars.scorch(pos, clampf(sqrt(kg / 800.0 / (PI * 0.02)), 1.5, 9.0))
+	if record.is_valid():
+		record.call(_show_pool.bind(pos, kg))
+
+
+func _show_pool(_instant: bool, pos: Vector3, kg: float) -> void:
+	fx.pool_fire(pos, kg)
 
 
 func _on_fire_started(source: FireSource) -> void:

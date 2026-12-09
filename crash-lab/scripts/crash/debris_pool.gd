@@ -28,6 +28,8 @@ signal left_behind(node: MeshInstance3D)
 const LOOK_PARAMS: Array[StringName] = [&"tint"]
 
 var capacity: int = 0
+## Mean wind near the ground (m/s), for the shards' air loads.
+var wind := Vector3.ZERO
 ## Fragments currently simulated by the physics engine.
 var flying_count: int = 0
 ## Total fragments ever spawned (for tests and the report).
@@ -157,6 +159,8 @@ func _physics_process(dt: float) -> void:
 		if _clear[i] == 0 and (_ticks + i) % CLEAR_CHECK_TICKS == 0 and _clearance.is_clear(body, _shapes[i]):
 			_clear[i] = 1
 			body.collision_mask = LAYER_WORLD | LAYER_DEBRIS | LAYER_SETTLED | LAYER_AIRFRAME
+		if not body.sleeping:
+			PlateAero.apply(body, _shapes[i].size, 1.225, wind, dt)
 		if body.linear_velocity.length_squared() < REST_SPEED_SQ or body.global_position.y < -50.0:
 			_still[i] += dt
 			if _still[i] >= REST_TIME:
@@ -203,3 +207,19 @@ func body_count() -> int:
 
 func body_at(index: int) -> RigidBody3D:
 	return _bodies[index]
+
+
+## A fuel fireball's push on loose pieces in flight within `radius` of
+## `center`: an unconfined kerosene deflagration makes only a few kPa, so
+## a few m/s at the edge of the ball, falling to nothing at `radius`.
+func blast(center: Vector3, radius: float, dv: float) -> void:
+	for i: int in capacity:
+		if _state[i] != State.FLYING:
+			continue
+		var body := _bodies[i]
+		var d := body.global_position - center
+		var r := d.length()
+		if r >= radius:
+			continue
+		var push := (d / maxf(r, 0.5) + Vector3(0.0, 0.6, 0.0)).normalized() * (dv * (1.0 - r / radius))
+		body.apply_central_impulse(push * body.mass)
