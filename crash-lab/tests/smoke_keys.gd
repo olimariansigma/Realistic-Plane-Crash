@@ -96,18 +96,26 @@ func _process(delta: float) -> bool:
 ## alive leaves resources in use at exit (an ERROR line).
 func _finish(code: int) -> void:
 	# Looping engine sounds still playing at exit keep their streams alive.
+	# The flight is paused first: SoundDirector restarts a stopped loop on
+	# its next frame, and that left the streams in use about half the time.
+	_scene.process_mode = Node.PROCESS_MODE_DISABLED
 	for player: Node in _scene.find_children("*", "AudioStreamPlayer3D", true, false):
 		(player as AudioStreamPlayer3D).stop()
+		(player as AudioStreamPlayer3D).stream = null
 	for player: Node in _scene.find_children("*", "AudioStreamPlayer", true, false):
 		(player as AudioStreamPlayer).stop()
+		(player as AudioStreamPlayer).stream = null
 	await process_frame
 	_scene.queue_free()
 	_step = 99
 	var game := GameState.instance()
 	if not game.is_inside_tree():
 		game.free()
-	await process_frame
-	await process_frame
+	# The audio thread lets go of stopped playbacks a few mixes later, in
+	# real time (headless fixed-fps frames take next to none).
+	for i: int in 10:
+		OS.delay_msec(30)
+		await process_frame
 	quit(code)
 
 
