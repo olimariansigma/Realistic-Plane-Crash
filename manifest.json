@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 48,
-	"tag": "v0.1.2-b48",
+	"build": 49,
+	"tag": "v0.1.2-b49",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Every building and rooftop unit is now solid and destructible (all city buildings, terminal in 16 sections with glass atria, canopies, roof plant, masts). Breaches blow out debris; parked cars, buses and tugs get shoved and smashed. New Custom altitude start in the hangar (10-12000 m).",
+	"notes": "Fog removed: no distance haze, and fire, smoke and dust no longer fill the screen when the camera is inside them.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b48.pck",
-			"size": 3785360,
-			"sha256": "c64a4121a2717111002a05e000c73a4e4766f3de87b36861de6d7479824817e8"
+			"file": "crash-lab-android-b49.pck",
+			"size": 3785520,
+			"sha256": "7452587b81861a365142b00e874f40e1828acea3bde6d302f388a269a74023de"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b48.pck",
-			"size": 3785360,
-			"sha256": "16aecfcca3c823efbf9e386e6a0f4075759afaf8c92d96ca666a1955b76c57d9"
+			"file": "crash-lab-windows-b49.pck",
+			"size": 3785520,
+			"sha256": "4f9e01562be96eeea590787697c27ed06afee21b8fd823fa75cfbcec386ec6f4"
 		}
 	},
 	"launcher_files": {

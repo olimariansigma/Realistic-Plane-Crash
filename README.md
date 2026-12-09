@@ -8,4 +8,4 @@ To install the launcher (once; it updates the game by itself after that):
 - Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
   (unsigned: "More info", then "Run anyway")
 
-Latest: v0.1.2-b48. Every building and rooftop unit is now solid and destructible (all city buildings, terminal in 16 sections with glass atria, canopies, roof plant, masts). Breaches blow out debris; parked cars, buses and tugs get shoved and smashed. New Custom altitude start in the hangar (10-12000 m).
+Latest: v0.1.2-b49. Fog removed: no distance haze, and fire, smoke and dust no longer fill the screen when the camera is inside them.
