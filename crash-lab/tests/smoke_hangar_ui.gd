@@ -108,10 +108,28 @@ func _run() -> void:
 		_fail = "set_start_mode emitted"
 		_finish()
 		return
-	if not (ui.get_node("%StartMode2") as Button).button_pressed:
+	if not (ui.get_node("%StartMode2") as Button).button_pressed or (ui.get_node("%StartMode1") as Button).button_pressed:
 		_fail = "set_start_mode did not select"
 		_finish()
 		return
+	# Custom altitude: its row shows only with that mode, and steps the height.
+	var alt_box := ui.get_node("%AltitudeLabel").get_parent() as Control
+	if alt_box.visible:
+		_fail = "altitude row shown for the final approach start"
+		_finish()
+		return
+	(ui.get_node("%StartMode4") as Button).pressed.emit()
+	var settings := SettingsStore.instance()
+	settings.start_altitude = 1000
+	(ui.get_node("%AltUp100") as Button).pressed.emit()
+	(ui.get_node("%AltDown1000") as Button).pressed.emit()
+	if not alt_box.visible or settings.start_altitude != 100 \
+			or (ui.get_node("%AltitudeLabel") as Label).text != "ALTITUDE 100 m":
+		_fail = "custom altitude row: visible %s, %d m" % [alt_box.visible, settings.start_altitude]
+		_finish()
+		return
+	settings.reset_defaults()
+	settings.save()
 
 	# Orbit: single-finger drag on free centre area, then pinch, then wheel.
 	var c := Vector2(640.0, 300.0)

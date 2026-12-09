@@ -37,6 +37,10 @@ var _bars: Array[ProgressBar] = []
 var _start_buttons: Array[Button] = []
 var _wind_strength: Button
 var _wind_direction: Button
+## Custom altitude row: value label and its step buttons (shown with that mode).
+var _alt_row: HBoxContainer
+var _alt_label: Label
+const ALT_STEPS: Array[int] = [-1000, -100, 100, 1000]
 var _launch_enabled_by_loading: bool = false
 var _accent: Color = UiStyle.ACCENT
 var _touch_id: Array[int] = [-1, -1]
@@ -71,6 +75,7 @@ func _ready() -> void:
 	_build_stats()
 	_build_start_buttons()
 	_build_wind_buttons()
+	_build_altitude_row()
 	%PrevButton.pressed.connect(previous_requested.emit)
 	%NextButton.pressed.connect(next_requested.emit)
 	_launch.pressed.connect(launch_requested.emit)
@@ -155,7 +160,7 @@ func _build_start_buttons() -> void:
 		b.text = GameState.START_MODE_NAMES[i]
 		b.toggle_mode = true
 		b.button_group = group
-		b.custom_minimum_size = Vector2(0, 56)
+		b.custom_minimum_size = Vector2(0, 50)
 		b.button_pressed = i == 0
 		UiStyle.style_button(b)
 		b.pressed.connect(_on_start_pressed.bind(i))
@@ -203,6 +208,64 @@ func _step_wind(key: StringName, count: int) -> void:
 	refresh_wind()
 
 
+## Height for the Custom altitude start, in metres: a value and four step
+## buttons under the start modes, shown while that mode is selected.
+func _build_altitude_row() -> void:
+	var col: VBoxContainer = %StartModes.get_parent()
+	var box := VBoxContainer.new()
+	box.name = "AltitudeBox"
+	_alt_label = Label.new()
+	_alt_label.name = "AltitudeLabel"
+	_alt_label.unique_name_in_owner = true
+	_alt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alt_label.add_theme_font_size_override(&"font_size", 18)
+	_alt_label.add_theme_color_override(&"font_color", UiStyle.TEXT)
+	box.add_child(_alt_label)
+	_alt_row = HBoxContainer.new()
+	_alt_row.name = "AltitudeRow"
+	_alt_row.add_theme_constant_override(&"separation", 4)
+	box.add_child(_alt_row)
+	for step: int in ALT_STEPS:
+		var b := Button.new()
+		b.name = "Alt%s%d" % ["Up" if step > 0 else "Down", absi(step)]
+		b.unique_name_in_owner = true
+		b.text = "%+d" % step
+		b.custom_minimum_size = Vector2(0, 48)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override(&"font_size", 15)
+		UiStyle.style_button(b)
+		b.pressed.connect(_step_altitude.bind(step))
+		_alt_row.add_child(b)
+	col.add_child(box)
+	col.move_child(box, %StartModes.get_index() + 1)
+	box.owner = self
+	_alt_label.owner = self
+	_alt_row.owner = self
+	for b: Node in _alt_row.get_children():
+		b.owner = self
+	refresh_altitude()
+	_show_altitude(int(GameState.instance().start_mode))
+
+
+func _step_altitude(step: int) -> void:
+	var settings := SettingsStore.instance()
+	var alt := settings.start_altitude
+	# Steps of 100 below 1000 m snap to the hundred, so 10 m goes to 100.
+	alt = (alt + step) if absi(step) >= 1000 or alt % 100 == 0 else (alt / 100 + (1 if step > 0 else 0)) * 100
+	settings.set_value(&"start_altitude", alt)
+	settings.save()
+	refresh_altitude()
+
+
+## Shows the stored custom altitude.
+func refresh_altitude() -> void:
+	_alt_label.text = "ALTITUDE %d m" % SettingsStore.instance().start_altitude
+
+
+func _show_altitude(mode: int) -> void:
+	(_alt_row.get_parent() as Control).visible = mode == GameState.StartMode.ALTITUDE
+
+
 ## Shows the stored weather choice on the two wind buttons.
 func refresh_wind() -> void:
 	var settings := SettingsStore.instance()
@@ -212,6 +275,7 @@ func refresh_wind() -> void:
 
 
 func _on_start_pressed(mode: int) -> void:
+	_show_altitude(mode)
 	start_mode_changed.emit(mode)
 
 
@@ -276,7 +340,11 @@ func set_loading(loading: bool) -> void:
 ## Updates the start-mode selector without emitting.
 func set_start_mode(mode: int) -> void:
 	if mode >= 0 and mode < _start_buttons.size():
-		_start_buttons[mode].set_pressed_no_signal(true)
+		# set_pressed_no_signal() leaves the group's other button pressed:
+		# coming back from a flight showed two starts selected.
+		for i: int in _start_buttons.size():
+			_start_buttons[i].set_pressed_no_signal(i == mode)
+		_show_altitude(mode)
 
 
 ## Updates the cutaway toggle without emitting.

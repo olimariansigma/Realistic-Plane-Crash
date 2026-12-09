@@ -14,6 +14,7 @@ const KEYS: Array[StringName] = [
 	&"stick_sensitivity", &"stick_deadzone", &"stick_smoothing", &"invert_pitch",
 	&"gyro_enabled", &"gyro_sensitivity", &"auto_trim", &"units_metric",
 	&"graphics_quality", &"show_fps", &"sound_on", &"wind_strength", &"wind_direction",
+	&"start_altitude",
 ]
 const _DEBRIS: Array[int] = [24, 48, 80]
 const _FREDS: Array[int] = [4, 8, 12]
@@ -37,6 +38,10 @@ var sound_on: bool = true
 ## Weather for the next flight: Weather.PRESET_NAMES and DIRECTION_NAMES indices.
 var wind_strength: int = 0
 var wind_direction: int = 0
+## Height above the ground (m) for the Custom altitude start.
+var start_altitude: int = 1000
+const ALTITUDE_MIN := 10
+const ALTITUDE_MAX := 12000
 
 
 ## The autoload node, cached. Falls back to a detached default instance when the
@@ -85,6 +90,7 @@ func reset_defaults() -> void:
 	sound_on = true
 	wind_strength = 0
 	wind_direction = 0
+	start_altitude = 1000
 	changed.emit()
 
 
@@ -128,3 +134,4 @@ func _clamp_all() -> void:
 	graphics_quality = clampi(graphics_quality, 0, 2)
 	wind_strength = clampi(wind_strength, 0, Weather.PRESET_NAMES.size() - 1)
 	wind_direction = clampi(wind_direction, 0, Weather.DIRECTION_NAMES.size() - 1)
+	start_altitude = clampi(start_altitude, ALTITUDE_MIN, ALTITUDE_MAX)

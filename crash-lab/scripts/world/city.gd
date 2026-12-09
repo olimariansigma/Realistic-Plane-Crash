@@ -11,14 +11,12 @@ const ROWS := 27
 const PITCH := 110.0
 const ROAD := 14.0
 const CORE := Vector2(2000.0, -5200.0)
-const COLLIDER_CAP := 205
 
 var _boxes: WorldBoxes
 var _col: WorldColliders
 var _trees: WorldTrees
 var _damage: WorldDamage
 var _rng := RandomNumberGenerator.new()
-var _colliders := 0
 var _map := Image.create(COLS, ROWS, false, Image.FORMAT_RGB8)
 var _landmarks := {}
 
@@ -91,19 +89,16 @@ func _concrete() -> Color:
 	return c[_rng.randi() % c.size()]
 
 
-## Adds one building (with collider when 10 m+ and budget allows) and
-## registers it with WorldDamage. Returns the actual height.
+## Adds one building and its rooftop units, every one solid, and registers
+## it with WorldDamage. Returns the actual height.
 func _building(base: Vector3, size: Vector3, zone: float, tiered: bool = false, helipad: bool = false) -> float:
 	var fac := _facade(zone)
 	var style: int = fac[0]
 	var colr: Color = fac[1]
 	var s := _rng.randf()
-	if size.y >= 10.0 and _colliders >= COLLIDER_CAP:
-		size.y = 9.0
 	var boxes := PackedInt32Array()
 	var bodies: Array = []
-	if size.y >= 10.0:
-		_colliders += 1
+	if not tiered:
 		bodies.append(_col.box_on("Bld", base, size))
 	if tiered:
 		# Stepped setbacks: 45 % / 30 % / 25 % of the height.
@@ -114,29 +109,31 @@ func _building(base: Vector3, size: Vector3, zone: float, tiered: bool = false, 
 			var h: float = size.y * float(fr[k])
 			var sz := Vector3(size.x * sc, h, size.z * sc)
 			boxes.append(_boxes.add(base + Vector3(0.0, y, 0.0), sz, 0.0, colr, style, s, 0, k == 0))
-			if k > 0:
-				_colliders += 1
-				bodies.append(_col.box_on("Tier", base + Vector3(0.0, y, 0.0), sz))
+			bodies.append(_col.box_on("Tier", base + Vector3(0.0, y, 0.0), sz))
 			y += h
 			sc *= 0.72
-		boxes.append(_boxes.add(base + Vector3(0.0, y, 0.0), Vector3(1.4, size.y * 0.18, 1.4), 0.0,
-				Color(0.7, 0.7, 0.72), WorldBoxes.STYLE_METAL, 0.1))
+		_roof_unit(boxes, bodies, base + Vector3(0.0, y, 0.0), Vector3(1.4, size.y * 0.18, 1.4), 0.1)
 		_register(boxes, bodies, base, size, style, colr)
 		return size.y
 	boxes.append(_boxes.add(base, size, 0.0, colr, style, s, 1 if helipad else 0, true))
 	if size.y > 24.0 and not helipad:
-		boxes.append(_boxes.add(base + Vector3(0.0, size.y, 0.0),
-				Vector3(size.x * 0.3, _rng.randf_range(3.0, 5.0), size.z * 0.35), 0.0, Color(0.6, 0.6, 0.62),
-				WorldBoxes.STYLE_METAL, 0.2))
+		_roof_unit(boxes, bodies, base + Vector3(0.0, size.y, 0.0),
+				Vector3(size.x * 0.3, _rng.randf_range(3.0, 5.0), size.z * 0.35), 0.2, Color(0.6, 0.6, 0.62))
 		for k: int in 3:
-			boxes.append(_boxes.add(base + Vector3((_rng.randf() - 0.5) * size.x * 0.6, size.y,
-					(_rng.randf() - 0.5) * size.z * 0.6),
-					Vector3(3.5, 1.6, 2.5), 0.0, Color(0.7, 0.72, 0.72), WorldBoxes.STYLE_METAL, 0.3))
+			_roof_unit(boxes, bodies, base + Vector3((_rng.randf() - 0.5) * size.x * 0.6, size.y,
+					(_rng.randf() - 0.5) * size.z * 0.6), Vector3(3.5, 1.6, 2.5), 0.3)
 	elif size.y > 10.0 and _rng.randf() < 0.5:
-		boxes.append(_boxes.add(base + Vector3(0.0, size.y, 0.0), Vector3(3.5, 1.6, 2.5), 0.0,
-				Color(0.7, 0.72, 0.72), WorldBoxes.STYLE_METAL, 0.3))
+		_roof_unit(boxes, bodies, base + Vector3(0.0, size.y, 0.0), Vector3(3.5, 1.6, 2.5), 0.3)
 	_register(boxes, bodies, base, size, style, colr)
 	return size.y
+
+
+## A solid rooftop unit (plant room, mast base, air handler) that comes down
+## with its building.
+func _roof_unit(boxes: PackedInt32Array, bodies: Array, base: Vector3, size: Vector3, seed_value: float,
+		colr: Color = Color(0.7, 0.72, 0.72)) -> void:
+	boxes.append(_boxes.add(base, size, 0.0, colr, WorldBoxes.STYLE_METAL, seed_value))
+	bodies.append(_col.box_on("RoofUnit", base, size))
 
 
 ## Crush pressure by construction (see WorldDamage).
@@ -151,7 +148,12 @@ func _register(boxes: PackedInt32Array, bodies: Array, base: Vector3, size: Vect
 			pressure = WorldDamage.CRUSH_BRICK
 		WorldBoxes.STYLE_WAREHOUSE:
 			pressure = WorldDamage.CRUSH_SHED
+	# Rooftop units included: they come down with it, and a fast hit on one
+	# breaches it like the rest.
 	var bounds := AABB(base - Vector3(size.x * 0.5, 0.0, size.z * 0.5), size)
+	for k: int in boxes:
+		var xf := _boxes.transform_of(k)
+		bounds = bounds.merge(xf * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE))
 	_damage.add_building(boxes, bodies, bounds, pressure, colr)
 
 
@@ -172,8 +174,9 @@ func _landmark(b: Vector2i, kind: int) -> void:
 			_building(c, Vector3(60.0, 160.0, 30.0), 0.0)
 			var mast := _boxes.add(c + Vector3(0.0, 160.0, 0.0), Vector3(1.2, 55.0, 1.2), 0.0,
 					Color(0.8, 0.12, 0.1), WorldBoxes.STYLE_METAL, 0.9)
+			var body := _col.box_on("Mast", c + Vector3(0.0, 160.0, 0.0), Vector3(1.2, 55.0, 1.2))
 			if _damage != null:
-				_damage.attach_box(mast)
+				_damage.attach_box(mast, body, AABB(c + Vector3(-0.6, 160.0, -0.6), Vector3(1.2, 55.0, 1.2)))
 		_:
 			_building(c, Vector3(50.0, 120.0, 50.0), 0.1, true)
 

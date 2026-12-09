@@ -35,7 +35,7 @@ All commands run from `crash-lab/` (the Godot project root).
 | `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
 | `tools/publish_release.sh "<notes>"` | Exports packs and launcher, scans every file for keys, and pushes them to the `releases` branch of this public repo (manifest, packs named by build, installers under `launcher/`), then checks they download without a login. Commit first: the build number is the commit count. The user allowed pushes to `releases` for this. GitHub releases cannot be created from Claude's cloud sessions (HTTP 403). |
 | `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
-| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
+| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
 Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
@@ -72,9 +72,11 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
    (`TerrainDamage`); collapsing buildings come down as physical rubble
    blocks that fall, land on the wreck and shatter (`RubblePool`), with
    their own broken-concrete look, and all of it replays. The airport too:
-   terminal (eight sections), jet bridges, hangars, tower and radar house
-   are breached, crushed through the roof, cave in under a wreck lying on
-   them and come down in rubble.
+   terminal (sixteen sections, each with its glass atrium), jet bridges,
+   hangars, tower, radar and pump houses are breached, crushed through the
+   roof, cave in under a wreck lying on them and come down in rubble.
+   Every building and rooftop unit is solid; parked vehicles turn into
+   loose bodies when hit. A "Custom altitude" start (hangar, 10-12000 m).
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
@@ -294,7 +296,11 @@ built is marked *(planned)*.
 - **Hangar** (`scripts/hangar/hangar.gd`, `HangarUi`). Turntable showroom with
   an orbit camera. Selecting a plane builds its meshes in per-frame slices, then
   swaps a physics-free display model in; LAUNCH only works once the plane on
-  the turntable is the one selected.
+  the turntable is the one selected. Start modes: Runway, In flight, Final
+  approach, Ditching and Custom altitude (level at cruise speed on the
+  runway heading, 2.6 km out, at `Settings.start_altitude` metres above the
+  ground, set with -1000/-100/+100/+1000 buttons shown under the modes
+  while that start is selected; 10-12000 m, saved).
   Planes are discovered by listing `data/aircraft/`, so dropping in a `.tres`
   adds one. Wall and floor lighting is baked into an unshaded shader.
 - **Crash** (`scripts/crash/`).
@@ -354,9 +360,13 @@ built is marked *(planned)*.
   - Destructible world (`WorldDamage`, `WorldDamage.current`): city
     buildings, airport structures, airport tanks and trees are registered
     at build time. City buildings are WorldBoxes instances
-    (`add_building`); the airport's terminal (in `TERMINAL_SEGMENTS` = 8
-    sections of 55 m), each jet bridge, hangar, the tower and the radar
-    house are each their own mesh, registered with `add_structure(nodes,
+    (`add_building`), every one with a collider (no budget any more: 1879
+    buildings, 4086 static bodies, the world builds in ~0.4 s headless),
+    rooftop units included in the collider set and the bounds; the airport's
+    terminal (in `TERMINAL_SEGMENTS` = 16 sections of 27.5 m, plus an atrium
+    structure in front of each: glass on a light frame, shed pressure),
+    each jet bridge, hangar, the tower, the radar house and the pump house
+    are each their own mesh, registered with `add_structure(nodes,
     volumes, bodies, ...)`: the nodes are hidden when it collapses and the
     volumes (unit-box transform, colour, style) are what its rubble is cut
     from (`WorldAirport._begin_structure/_end_structure/_vol`).
@@ -368,7 +378,19 @@ built is marked *(planned)*.
     (their hull box is several times thicker than the panel), and the building collapses after absorbing
     1500 J per cubic metre (see Demolition below). Above 18 m/s
     the box collider is switched off (breached) and the aircraft goes in;
-    slower it is a wall. A part dropping into a building faster than 4 m/s
+    slower it is a wall. A breach blows `BREACH_CHUNKS` (8) loose rubble
+    pieces out around the part, so it shows long before a big building
+    comes down. A part inside two adjoining buildings at once (a seam
+    between terminal sections) has its crush split between them
+    (`_part_share`), not met twice. A collapsed building only resists at
+    the height of its heap (its floors are falling bodies by then), and no
+    rubble is spawned where a part will be in the next 0.4 s
+    (`SWEEP_TIME`): both used to stop an A320 at 90 m/s dead in a glass
+    atrium. Vehicles (`add_vehicle`, every WorldBoxes instance of style
+    VEHICLE, 523 of them) have no collider: the tick an aircraft part
+    comes within 0.6 m of one it is swapped for a rubble body of its size
+    and look, which the wreck shoves, rolls or smashes (`_knock`, pieces
+    of a smashed one are bare metal). A part dropping into a building faster than 4 m/s
     is also slowed through the roof and floors (half the crush pressure
     over its plan area). A wreck lying on a standing roof makes it cave in
     (breach and collapse at once) when its weight over a quarter of the

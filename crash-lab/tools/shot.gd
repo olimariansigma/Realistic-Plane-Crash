@@ -29,8 +29,10 @@ func _process(delta: float) -> bool:
 				GameState.StartMode.DITCHING if mode == "lake" else GameState.StartMode.RUNWAY))
 		_seconds = float(args[2]) if args.size() > 2 else 1.0
 		_out = args[3] if args.size() > 3 else _out
-		root.size = Vector2i(1280, 720)
+		root.size = Vector2i(1280, 720) if OS.get_environment("CRASHLAB_SHOT_PHONE").is_empty() else Vector2i(1600, 720)
 		if mode == "hangar":
+			if args.size() > 4 and args[4] == "altitude":
+				game.start_mode = GameState.StartMode.ALTITUDE
 			_hangar = (load("res://scenes/hangar/hangar.tscn") as PackedScene).instantiate()
 			root.add_child(_hangar)
 			return false

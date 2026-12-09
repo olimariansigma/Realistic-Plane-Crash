@@ -159,6 +159,15 @@ func _spawn(mode: GameState.StartMode) -> void:
 			aircraft.setup(def)
 			aircraft.set_initial_velocity(Vector3(0.0, 0.0, -def.v_cruise))
 			aircraft.configure_airborne(def.cruise_throttle)
+		GameState.StartMode.ALTITUDE:
+			# Level at the chosen height above the ground (hangar setting),
+			# on the runway heading at cruise speed, gear up.
+			var alt := float(SettingsStore.instance().start_altitude)
+			aircraft.global_transform = Transform3D(Basis.IDENTITY,
+					start + Vector3(0.0, alt + def.ground_clearance, 2600.0))
+			aircraft.setup(def)
+			aircraft.set_initial_velocity(Vector3(0.0, 0.0, -def.v_cruise))
+			aircraft.configure_airborne(def.cruise_throttle)
 		GameState.StartMode.APPROACH:
 			# Three-degree glide path to the threshold, landing configuration.
 			var dist := 3800.0

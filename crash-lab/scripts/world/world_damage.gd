@@ -58,6 +58,10 @@ const RUBBLE_MIN_BLOCK := 2.0
 ## of its height. Full-height blocks stacked an 11 m pile on a 14 m
 ## terminal and left the wreck sitting on top of it.
 const SLAB_SHARE := 0.4
+## Rubble is not put where a part will be within this time (s).
+const SWEEP_TIME := 0.4
+## Loose pieces knocked out where a building is breached.
+const BREACH_CHUNKS := 8
 const TREE_ENERGY := 4.0e4
 const TREE_SPEED := 6.0
 const TREE_FALL_TIME := 1.6
@@ -142,6 +146,22 @@ const ROOF_CONTACT := 0.25
 var _roof_weight: Dictionary = {}
 var _roof_area: Dictionary = {}
 var _roof_part: Dictionary = {}
+## Each part's summed share of being inside buildings this tick: a part
+## across the seam of two adjoining buildings (terminal sections) meets the
+## crush pressure once, split between them, not once from each.
+var _part_share: Dictionary = {}
+## Vehicles (WorldBoxes instances): parked, they are drawn only; the tick an
+## aircraft part comes within VEHICLE_REACH of one it becomes a rubble body
+## of its own size, colour and look, which the wreck then shoves, rolls or
+## smashes through contact like any other body.
+const VEHICLE_CELL := 40.0
+const VEHICLE_REACH := 0.6
+const VEHICLE_TOP := 6.0
+var _v_box: PackedInt32Array = PackedInt32Array()
+var _v_aabb: Array[AABB] = []
+var _v_hit: PackedByteArray = PackedByteArray()
+var _v_grid: Dictionary = {}
+var vehicles_hit: int = 0
 
 
 func _enter_tree() -> void:
@@ -182,11 +202,17 @@ func add_structure(nodes: Array, volumes: Array, bodies: Array, bounds: AABB, pr
 	_b_vols[_b_vols.size() - 1] = volumes
 
 
-## Adds box `index` to the building registered last (a mast on its roof).
-func attach_box(index: int) -> void:
-	var boxes := _b_boxes[_b_boxes.size() - 1]
+## Adds box `index` (with its collider `body`, filling `extent`) to the
+## building registered last: a mast on its roof.
+func attach_box(index: int, body: StaticBody3D, extent: AABB) -> void:
+	var id := _b_boxes.size() - 1
+	var boxes := _b_boxes[id]
 	boxes.append(index)
-	_b_boxes[_b_boxes.size() - 1] = boxes
+	_b_boxes[id] = boxes
+	(_b_bodies[id] as Array).append(body)
+	_b_aabb[id] = _b_aabb[id].merge(extent)
+	_b_top = maxf(_b_top, _b_aabb[id].end.y)
+	_grid_insert(_b_grid, _b_aabb[id], BUILDING_CELL, id)
 
 
 func set_box_multimesh(mm: MultiMesh, source: WorldBoxes) -> void:
@@ -209,6 +235,25 @@ func add_tree(mm: MultiMesh, index: int, xf: Transform3D, offset: Vector3, heigh
 	_grid_insert(_t_grid, AABB(p, Vector3.ZERO), TREE_CELL, id)
 
 
+## WorldBoxes instance `k` is a vehicle.
+func add_vehicle(k: int) -> void:
+	var xf := _box_src.transform_of(k)
+	var bounds := xf * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
+	var id := _v_box.size()
+	_v_box.append(k)
+	_v_aabb.append(bounds)
+	_v_hit.append(0)
+	_grid_insert(_v_grid, bounds, VEHICLE_CELL, id)
+
+
+func vehicle_count() -> int:
+	return _v_box.size()
+
+
+func vehicle_bounds(id: int) -> AABB:
+	return _v_aabb[id]
+
+
 func add_tank(bounds: AABB) -> void:
 	_tank_aabb.append(bounds)
 	_tank_hit.append(0)
@@ -225,6 +270,8 @@ static func _grid_insert(grid: Dictionary, bounds: AABB, cell: float, id: int) -
 			if not grid.has(key):
 				grid[key] = PackedInt32Array()
 			var list: PackedInt32Array = grid[key]
+			if list.has(id):
+				continue
 			list.append(id)
 			grid[key] = list
 
@@ -263,6 +310,7 @@ func interact(aircraft: Aircraft, dt: float) -> void:
 	_roof_weight.clear()
 	_roof_area.clear()
 	_roof_part.clear()
+	_part_share.clear()
 	for part: AircraftPart in aircraft.parts:
 		if part.sleeping:
 			continue
@@ -278,6 +326,8 @@ func interact(aircraft: Aircraft, dt: float) -> void:
 			_hit_tanks(part, v)
 		if origin.y - reach < _b_top:
 			_hit_buildings(part, v, dt)
+		if origin.y - reach < VEHICLE_TOP and not _v_grid.is_empty():
+			_hit_vehicles(part, v, dt)
 	for id: int in _inside:
 		_crush_all(aircraft, id, _inside[id], dt)
 	for id: int in _roof_weight:
@@ -332,6 +382,46 @@ func _hit_buildings(part: AircraftPart, v: Vector3, dt: float) -> void:
 				if not _inside.has(id):
 					_inside[id] = []
 				(_inside[id] as Array).append([part, _part_box])
+				var inter := _part_box.intersection(bounds)
+				_part_share[part] = float(_part_share.get(part, 0.0)) + clampf(
+						inter.get_volume() / maxf(_part_box.get_volume(), 1.0e-3) * 3.0, 0.0, 1.0)
+
+
+func _hit_vehicles(part: AircraftPart, v: Vector3, dt: float) -> void:
+	var near := _part_box.grow(VEHICLE_REACH)
+	near = near.merge(AABB(near.position + v * dt * 3.0, near.size))
+	var key := Vector2i(floori(_part_box.get_center().x / VEHICLE_CELL), floori(_part_box.get_center().z / VEHICLE_CELL))
+	for dx: int in range(-1, 2):
+		for dz: int in range(-1, 2):
+			var cell := Vector2i(key.x + dx, key.y + dz)
+			if not _v_grid.has(cell):
+				continue
+			for id: int in (_v_grid[cell] as PackedInt32Array):
+				if _v_hit[id] == 0 and near.intersects(_v_aabb[id]):
+					_knock(id)
+
+
+## Vehicle `id` is about to be hit: it becomes a loose body where it stands.
+func _knock(id: int) -> void:
+	if rubble == null or _boxes == null:
+		return
+	var k := _v_box[id]
+	var xf := _box_src.transform_of(k)
+	var size := Vector3(xf.basis.x.length(), xf.basis.y.length(), xf.basis.z.length())
+	if rubble.spawn(Transform3D(xf.basis.orthonormalized(), xf.origin), size, Vector3.ZERO, Vector3.ZERO,
+			_box_src.color_of(k), _box_src.custom_of(k)) < 0:
+		return
+	_v_hit[id] = 1
+	vehicles_hit += 1
+	_hide_box(false, k)
+	if record.is_valid():
+		record.call(_hide_box.bind(k))
+
+
+func _hide_box(_instant: bool, k: int) -> void:
+	_save_box(k)
+	_boxes.set_instance_transform(k, Transform3D(Basis.IDENTITY.scaled(Vector3(0.001, 0.001, 0.001)),
+			(_box_saved[k][0] as Transform3D).origin))
 
 
 ## Adds a part lying on standing building `id`'s roof to its roof load.
@@ -360,6 +450,38 @@ func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
 			clampf(part.xf.origin.y, _b_aabb[id].position.y, _b_aabb[id].end.y),
 			clampf(part.xf.origin.z, _b_aabb[id].position.z, _b_aabb[id].end.z))
 	building_breached.emit(at, v, _b_color[id])
+	_blow_out(id, part, v, at)
+
+
+## Facade and floor pieces knocked loose where a part breaks in: loose
+## rubble around the hole, carried along with the hit. Long before a big
+## building comes down, the breach shows.
+func _blow_out(id: int, part: AircraftPart, v: Vector3, at: Vector3) -> void:
+	if rubble == null or part == null:
+		return
+	var pbox := _world_aabb(part).grow(0.5)
+	var parts: Array[AABB] = [pbox]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id * 31 + 7
+	var speed := v.length()
+	var dir := v / maxf(speed, 0.1)
+	var r := pbox.size.length() * 0.5 + 1.0
+	var col := _b_color[id].lerp(Color(0.42, 0.4, 0.37), 0.3)
+	for n: int in BREACH_CHUNKS:
+		var off := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.6, 1.0), rng.randf_range(-1.0, 1.0))
+		off -= dir * off.dot(dir)
+		if off.length_squared() < 0.01:
+			continue
+		off = off.normalized()
+		var p := at + off * r * rng.randf_range(0.6, 1.0)
+		p.y = maxf(p.y, 1.0)
+		var size := Vector3(rng.randf_range(0.8, 2.2), rng.randf_range(0.3, 1.0), rng.randf_range(0.8, 2.2))
+		var basis := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU))
+		if not _clear_of(parts, basis, size, p):
+			continue
+		var vel := v * rng.randf_range(0.3, 0.6) + off * rng.randf_range(2.0, 8.0) + Vector3.UP * rng.randf_range(1.0, 5.0)
+		var spin := Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
+		rubble.spawn(Transform3D(basis, p), size, vel, spin, col, Color(RubblePool.STYLE_RUBBLE, rng.randf(), 0.0, 0.0))
 
 
 ## Crushing resistance on the parts inside building `id`. Each part meets
@@ -368,6 +490,11 @@ func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
 ## way: then it only gets SHADOWED of it.
 func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 	var bounds := _b_aabb[id]
+	if _b_state[id] == 2:
+		# Come down: only its heap is left to plough through (the falling
+		# floors are bodies of their own). Resisted at full height, a glass
+		# atrium already in pieces stopped an A320 at 90 m/s.
+		bounds.size.y = bounds.size.y * RUBBLE_SHARE
 	var n := entries.size()
 	for i: int in n:
 		var part: AircraftPart = entries[i][0]
@@ -380,7 +507,7 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 			var roof := box.intersection(bounds)
 			var roof_share := roof.get_volume() / maxf(box.get_volume(), 1.0e-3)
 			if roof_share > 0.0:
-				var fv := _b_pressure[id] * ROOF_SHARE * _frontal_area(part, Vector3.DOWN) * clampf(roof_share * 3.0, 0.0, 1.0)
+				var fv := _b_pressure[id] * ROOF_SHARE * _frontal_area(part, Vector3.DOWN) * clampf(roof_share * 3.0, 0.0, 1.0) / maxf(float(_part_share.get(part, 1.0)), 1.0)
 				fv = minf(fv, 0.5 * part.mass * -vy / dt)
 				var at_v := roof.get_center()
 				part.push_force(Vector3.UP * fv, at_v)
@@ -417,7 +544,7 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 			if side < (radius + sqrt(_frontal_area(other, dir) / PI)) * 0.7:
 				factor = SHADOWED
 				break
-		var f := _b_pressure[id] * area * factor * clampf(share * 3.0, 0.0, 1.0)
+		var f := _b_pressure[id] * area * factor * clampf(share * 3.0, 0.0, 1.0) / maxf(float(_part_share.get(part, 1.0)), 1.0)
 		f = minf(f, 0.5 * part.mass * speed / dt)
 		var at := overlap.get_center()
 		part.push_force(dir * -f, at)
@@ -469,8 +596,12 @@ func _break_up(id: int, aircraft: Aircraft) -> void:
 	var heap_h := full * RUBBLE_SHARE
 	var parts: Array[AABB] = []
 	if aircraft != null:
+		# Nor in the path a part sweeps through over the next SWEEP_TIME:
+		# what was there has been pushed aside. Collapsing in front of it,
+		# the falling slabs stopped an A320 at 90 m/s dead in a glass atrium.
 		for part: AircraftPart in aircraft.parts:
-			parts.append(_world_aabb(part).grow(0.5))
+			var box := _world_aabb(part).grow(0.5)
+			parts.append(box.merge(AABB(box.position + part.lin_vel * SWEEP_TIME, box.size)))
 	var vols := _volumes(id)
 	var volume := 0.0
 	for v: Array in vols:

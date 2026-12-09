@@ -19,8 +19,12 @@ extends SceneTree
 ##     brought down in rubble, like a city building.
 ##  9. A wreck set down on the terminal roof: the roof gives way under its
 ##     weight and the section comes down with it.
+## 10. Taxiing into a parked tug at 12 m/s: the tug must turn into a loose
+##     body and be shoved, not stop the aircraft like a wall.
 
-const SCENARIOS := 9
+const SCENARIOS := 10
+## The first of the row of tugs west of the hangars.
+const TUG := Vector3(150.0, 1.0, -1260.0)
 ## The terminal's south section (no jet bridge in front of it) and one
 ## further north to drop onto.
 const TERMINAL_HIT := Vector3(380.0, 7.0, -1052.0)
@@ -160,7 +164,7 @@ func _physics_process(dt: float) -> bool:
 		7:
 			if _t > 6.0:
 				if damage.building_state(_target) != 2:
-					return _fail("a 90 m/s hit left the terminal standing (state %d)" % damage.building_state(_target))
+					return _fail("a 90 m/s hit left the terminal standing (state %d, root %s, %d joints)" % [damage.building_state(_target), _aircraft.root_part.global_position, broken])
 				var blocks := damage.rubble.spawned_total - _rubble_before
 				if blocks < 20:
 					return _fail("the terminal came down in only %d rubble blocks" % blocks)
@@ -176,6 +180,15 @@ func _physics_process(dt: float) -> bool:
 				if low > TERMINAL_ROOF.y - 4.0:
 					return _fail("the wreck is still up at %.1f m after the terminal roof gave way" % low)
 				_summary.append("terminal roof: caved in, wreck down to %.1f m" % low)
+				_begin(9)
+		9:
+			if _t > 6.0:
+				if damage.vehicles_hit < 1:
+					return _fail("taxiing into a tug at 12 m/s left it parked")
+				var nose := _aircraft.root_part.global_position.x
+				if nose < TUG.x - 12.0:
+					return _fail("a tug stopped a taxiing aircraft like a wall (root at x %.0f)" % nose)
+				_summary.append("tug: %d vehicle(s) knocked loose, %d joints" % [damage.vehicles_hit, broken])
 				print("SMOKE PASS: %s | %s" % [_def.display_name, " | ".join(_summary)])
 				quit(0)
 				return true
@@ -232,6 +245,10 @@ func _begin(index: int) -> void:
 			_target = _building_at(TERMINAL_ROOF)
 			xf = Transform3D(Basis.IDENTITY, TERMINAL_ROOF + Vector3(0.0, _def.ground_clearance + 1.5, 0.0))
 			vel = Vector3(0.0, 0.0, -2.0)
+		9:
+			xf = Transform3D(east, Vector3(TUG.x - 45.0, _def.ground_clearance, TUG.z))
+			vel = east * Vector3(0.0, 0.0, -12.0)
+			throttle = 0.25
 		4, 5:
 			var x := 220.0 if index == 4 else 0.0
 			xf = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(3.0)),
@@ -241,7 +258,7 @@ func _begin(index: int) -> void:
 	_aircraft.global_transform = xf
 	_aircraft.setup(_def)
 	_aircraft.set_initial_velocity(vel)
-	_aircraft.configure_airborne(throttle, false, _def.flap_steps_deg.size() - 1 if index >= 4 else 0)
+	_aircraft.configure_airborne(throttle, index == 9, _def.flap_steps_deg.size() - 1 if index >= 4 and index != 9 else 0)
 	_start_speed = vel.length()
 	_director = CrashDirector.new()
 	root.add_child(_director)

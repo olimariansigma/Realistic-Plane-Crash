@@ -309,6 +309,9 @@ func _shatter(i: int, dv: float) -> bool:
 	var dust := color.darkened(0.12)
 	# Broken through: concrete inside, no facade any more.
 	var broken := Color(STYLE_RUBBLE, custom.g, 0.0, 0.0)
+	if int(custom.r) == WorldBoxes.STYLE_VEHICLE:
+		# A smashed vehicle comes apart as bare metal, not concrete.
+		broken = Color(float(WorldBoxes.STYLE_METAL), custom.g, 0.0, 0.0)
 	var first := true
 	for a: int in splits.x:
 		for b: int in splits.y:

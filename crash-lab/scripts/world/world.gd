@@ -97,6 +97,9 @@ func _ready() -> void:
 	rubble.setup(RUBBLE_BY_QUALITY[2], box_mm.mesh, phys)
 	rubble.limit = RUBBLE_BY_QUALITY[1]
 	damage.rubble = rubble
+	for k: int in boxes.count():
+		if int(boxes.custom_of(k).r) == WorldBoxes.STYLE_VEHICLE:
+			damage.add_vehicle(k)
 	trees.build(self, damage)
 	# Every flat ground surface hides itself over a dug hole.
 	for child: Node in get_children():
