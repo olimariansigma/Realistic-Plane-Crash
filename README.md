@@ -8,4 +8,4 @@ To install the launcher (once; it updates the game by itself after that):
 - Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
   (unsigned: "More info", then "Run anyway")
 
-Latest: v0.1.2-b47. Airport buildings are destructible: the terminal (in sections), jet bridges, hangars, control tower and radar house get breached, crushed through the roof, cave in under a wreck lying on them, and collapse into rubble. Collapsed buildings now leave a realistic low pile of floor slabs.
+Latest: v0.1.2-b48. Every building and rooftop unit is now solid and destructible (all city buildings, terminal in 16 sections with glass atria, canopies, roof plant, masts). Breaches blow out debris; parked cars, buses and tugs get shoved and smashed. New Custom altitude start in the hangar (10-12000 m).

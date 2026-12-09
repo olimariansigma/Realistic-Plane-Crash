@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 47,
-	"tag": "v0.1.2-b47",
+	"build": 48,
+	"tag": "v0.1.2-b48",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Airport buildings are destructible: the terminal (in sections), jet bridges, hangars, control tower and radar house get breached, crushed through the roof, cave in under a wreck lying on them, and collapse into rubble. Collapsed buildings now leave a realistic low pile of floor slabs.",
+	"notes": "Every building and rooftop unit is now solid and destructible (all city buildings, terminal in 16 sections with glass atria, canopies, roof plant, masts). Breaches blow out debris; parked cars, buses and tugs get shoved and smashed. New Custom altitude start in the hangar (10-12000 m).",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b47.pck",
-			"size": 3778704,
-			"sha256": "193a65f21dae9f33b7a24fc6ac9a654dadfcd1f25c91ed1fbe54a27f5bf83ee4"
+			"file": "crash-lab-android-b48.pck",
+			"size": 3785360,
+			"sha256": "c64a4121a2717111002a05e000c73a4e4766f3de87b36861de6d7479824817e8"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b47.pck",
-			"size": 3778704,
-			"sha256": "1b3654b1c397070daf452b5321fc3cc245eb72bb96e8ec42fae1c3081ffdaad6"
+			"file": "crash-lab-windows-b48.pck",
+			"size": 3785360,
+			"sha256": "16aecfcca3c823efbf9e386e6a0f4075759afaf8c92d96ca666a1955b76c57d9"
 		}
 	},
 	"launcher_files": {
