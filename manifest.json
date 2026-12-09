@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 46,
-	"tag": "v0.1.2-b46",
+	"build": 47,
+	"tag": "v0.1.2-b47",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "The ground and buildings now get destroyed for real. Impacts dig craters the wreck falls into, sliding wrecks plough furrows, and buildings hit hard enough collapse into physical rubble blocks that fall, land on the wreck and shatter into broken concrete. All of it shows in the replay.",
+	"notes": "Airport buildings are destructible: the terminal (in sections), jet bridges, hangars, control tower and radar house get breached, crushed through the roof, cave in under a wreck lying on them, and collapse into rubble. Collapsed buildings now leave a realistic low pile of floor slabs.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b46.pck",
-			"size": 3773152,
-			"sha256": "f7889ea9052f466d0abdb7be488098c4c404a0fce49f73c204beec33536d97ba"
+			"file": "crash-lab-android-b47.pck",
+			"size": 3778704,
+			"sha256": "193a65f21dae9f33b7a24fc6ac9a654dadfcd1f25c91ed1fbe54a27f5bf83ee4"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b46.pck",
-			"size": 3773152,
-			"sha256": "736bf7b3299ac2e1101fd59526f0601d53dd8eb6e66f6f88006e554c6ecadf27"
+			"file": "crash-lab-windows-b47.pck",
+			"size": 3778704,
+			"sha256": "1b3654b1c397070daf452b5321fc3cc245eb72bb96e8ec42fae1c3081ffdaad6"
 		}
 	},
 	"launcher_files": {
