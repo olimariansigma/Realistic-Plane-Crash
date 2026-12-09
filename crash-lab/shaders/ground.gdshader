@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
 #include "res://shaders/clouds.gdshaderinc"
+#include "res://shaders/terrain_hole.gdshaderinc"
 // Countryside from world position: a patchwork of fields with hedgerows,
 // mown airfield grass, forest floor and fine near-field grain for speed cues.
 
@@ -43,6 +44,9 @@ void vertex() {
 
 void fragment() {
 	vec2 p = wp;
+	if (terrain_dug(p)) {
+		discard;
+	}
 	float dcam = length(VERTEX);
 	float pxm = max(fwidth(p.x), fwidth(p.y));
 	vec2 warp = vec2(vnoise(p * 0.0023), vnoise(p * 0.0023 + 31.7)) * 140.0;

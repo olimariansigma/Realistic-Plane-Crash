@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
 #include "res://shaders/clouds.gdshaderinc"
+#include "res://shaders/terrain_hole.gdshaderinc"
 // Airport and road surfaces. COLOR.r*16 = kind, UV = (across, along) metres,
 // UV2 = (width, length) of the strip.
 // Kinds: 0 taxiway, 1 apron concrete, 2 road, 3 car park, 4 yellow paint,
@@ -31,6 +32,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (terrain_dug(wp)) {
+		discard;
+	}
 	float kind = floor(COLOR.r * 16.0 + 0.5);
 	float across = UV.x - UV2.x * 0.5;
 	float along = UV.y;

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
 #include "res://shaders/clouds.gdshaderinc"
+#include "res://shaders/terrain_hole.gdshaderinc"
 // Asphalt with painted markings, computed from UV in metres (UV.x across,
 // UV.y along). The threshold at v = size.y is the START end (aircraft face -Z);
 // numbers read upright from either approach.
@@ -49,7 +50,16 @@ float number(vec2 p, int left, int right) {
 	return max(a, b) * step(0.0, p.y) * step(p.y, 9.0);
 }
 
+varying vec2 wp;
+
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
+
 void fragment() {
+	if (terrain_dug(wp)) {
+		discard;
+	}
 	vec2 m = UV * size_m;
 	float across = m.x - size_m.x * 0.5;
 	float n1 = vnoise(m * vec2(0.3, 0.05));

@@ -64,8 +64,16 @@ static func shore_point(a: float, scale: float, y: float) -> Vector3:
 	return Vector3(CENTER.x + cos(a) * RADII.x * s, y, CENTER.z + sin(a) * RADII.y * s)
 
 
-## Builds the ground with the basin cut into it. Replaces the plain slab.
-static func build_ground(colliders: WorldColliders, ground_size: float) -> void:
+## The x/z rectangle cut out of the ground slabs around the lake.
+static func hole_rect() -> Rect2:
+	var hx := RADII.x * 1.25
+	var hz := RADII.y * 1.25
+	return Rect2(CENTER.x - hx, CENTER.z - hz, hx * 2.0, hz * 2.0)
+
+
+## Builds the ground with the basin cut into it (replaces the plain slab);
+## returns the four slabs around it (TerrainDamage cuts holes in them).
+static func build_ground(colliders: WorldColliders, ground_size: float) -> Array:
 	var half := ground_size * 0.5
 	# Rectangle around the lake, clear of the widest wobble.
 	var hx := RADII.x * 1.25
@@ -78,10 +86,12 @@ static func build_ground(colliders: WorldColliders, ground_size: float) -> void:
 	var cy := -depth * 0.5
 	# Four slabs around the hole: west and east full depth, north and south
 	# between them.
-	colliders.box("Ground", Vector3((-half + x0) * 0.5, cy, 0.0), Vector3(x0 + half, depth, ground_size))
-	colliders.box("GroundE", Vector3((x1 + half) * 0.5, cy, 0.0), Vector3(half - x1, depth, ground_size))
-	colliders.box("GroundN", Vector3(CENTER.x, cy, (-half + z0) * 0.5), Vector3(x1 - x0, depth, z0 + half))
-	colliders.box("GroundS", Vector3(CENTER.x, cy, (z1 + half) * 0.5), Vector3(x1 - x0, depth, half - z1))
+	var slabs: Array = [
+		colliders.box("Ground", Vector3((-half + x0) * 0.5, cy, 0.0), Vector3(x0 + half, depth, ground_size)),
+		colliders.box("GroundE", Vector3((x1 + half) * 0.5, cy, 0.0), Vector3(half - x1, depth, ground_size)),
+		colliders.box("GroundN", Vector3(CENTER.x, cy, (-half + z0) * 0.5), Vector3(x1 - x0, depth, z0 + half)),
+		colliders.box("GroundS", Vector3(CENTER.x, cy, (z1 + half) * 0.5), Vector3(x1 - x0, depth, half - z1)),
+	]
 	var bottom := -250.0
 	var bed := SURFACE_Y - DEPTH
 	var inner := 1.0 - BANK
@@ -114,10 +124,12 @@ static func build_ground(colliders: WorldColliders, ground_size: float) -> void:
 				pts.append(Vector3(corner.x, SURFACE_Y, corner.y))
 				pts.append(Vector3(corner.x, bottom, corner.y))
 		colliders.hull("LakeBank%d" % k, CENTER, pts)
+	return slabs
 
 
 ## Where the ray from the centre at polar angle `a` (in the ellipse's
 ## normalised frame, as shore_point uses) meets the rectangle +/-hx, +/-hz.
+
 static func _rect_hit(a: float, hx: float, hz: float) -> Vector2:
 	var d := Vector2(cos(a) * RADII.x, sin(a) * RADII.y).normalized()
 	var tx := hx / maxf(absf(d.x), 1.0e-6)

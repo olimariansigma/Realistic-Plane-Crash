@@ -59,7 +59,19 @@ func build(parent: Node3D) -> MultiMesh:
 	# ones turned black.
 	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	parent.add_child(mmi)
-	_xforms.clear()
-	_colors.clear()
-	_customs.clear()
 	return mm
+
+
+## The data box `k` was built with. Kept because a MultiMesh cannot be read
+## back headless (the dummy renderer stores nothing): WorldDamage cuts
+## collapsing buildings into rubble from these.
+func transform_of(k: int) -> Transform3D:
+	return _xforms[k]
+
+
+func color_of(k: int) -> Color:
+	return _colors[k]
+
+
+func custom_of(k: int) -> Color:
+	return _customs[k]

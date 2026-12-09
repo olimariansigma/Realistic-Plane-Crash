@@ -77,6 +77,8 @@ func setup(target: Aircraft, quality: int) -> void:
 	mat.shader = _shader
 	mat.set_shader_parameter(&"atlas", _atlas)
 	mmi.material_override = mat
+	if TerrainDamage.current != null:
+		TerrainDamage.current.register_material(mat)
 	# The marks can lie anywhere on the map: never frustum-cull the batch
 	# by its (empty at start) bounds.
 	mmi.custom_aabb = AABB(Vector3(-40000.0, -10.0, -40000.0), Vector3(80000.0, 20.0, 80000.0))
@@ -199,6 +201,8 @@ func _on_part_impacted(part: AircraftPart, world_pos: Vector3, _impulse: Vector3
 	var v := part.lin_vel
 	# A shallow hit throws its crater forward into an oval.
 	var stretch := 1.0 + clampf(Vector2(v.x, v.z).length() / maxf(absf(v.y) * 3.0, 1.0), 0.0, 0.8)
+	if TerrainDamage.current != null:
+		TerrainDamage.current.crater(world_pos, energy, v)
 	if World.is_soft(world_pos):
 		mark(Kind.CRATER, world_pos, v, r * 2.0, r * 2.0 * stretch)
 	else:

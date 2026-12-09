@@ -41,6 +41,9 @@ func _physics_process(dt: float) -> bool:
 			if part.index > 0 and part.joint == null:
 				gone.append(String(part.def.name))
 		print("  broken: ", ", ".join(gone))
+		var terrain := TerrainDamage.current
+		if terrain != null:
+			print("  terrain: trench %.0f m, craters %d, cells %d" % [terrain.trench_metres, terrain.craters, terrain.cells_used()])
 		if _case + 1 < OFFSETS.size():
 			_begin(_case + 1)
 		else:

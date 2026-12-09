@@ -4,15 +4,21 @@ extends SceneTree
 ##
 ##  1. A mid-rise building hit at 140 m/s: it must be breached and come down,
 ##     the impact must break the airframe up, and the aircraft must lose
-##     most of its speed inside it.
+##     most of its speed inside it. The building must come down in rubble
+##     blocks that shatter, come to rest above ground, and replay: none
+##     shown at the start of the replay, all of them at its end.
 ##  2. The same kind of building met at taxi speed (8 m/s): it must stand
 ##     and stop the aircraft like a wall.
 ##  3. A low pass through a forest at 90 m/s: trees must be felled.
 ##  4. A slide into the fuel farm: a tank must rupture into a fireball.
 ##  5-6. Gear-up belly landings on grass and on the runway: the soil must
-##     stop the aircraft in clearly less distance than the concrete.
+##     stop the aircraft in clearly less distance than the concrete, and
+##     the grass slide must plough a furrow.
+##  7. A 0.5 GJ impact on grass digs a crater the ground collider follows.
 
-const SCENARIOS := 6
+const SCENARIOS := 7
+## Open grass, away from everything the other scenarios touch.
+const CRATER_SPOT := Vector3(600.0, 0.0, -1500.0)
 
 var _def: AircraftDef
 var _world: World
@@ -27,6 +33,8 @@ var _start_speed := 0.0
 var _start_pos := Vector3.ZERO
 var _trees_before := 0
 var _slides: Array[float] = []
+var _recorder: CrashRecorder
+var _collapse_note := ""
 
 
 func _physics_process(dt: float) -> bool:
@@ -50,14 +58,40 @@ func _physics_process(dt: float) -> bool:
 	var speed := _aircraft.root_part.linear_velocity.length()
 	match _scenario:
 		0:
-			if _t > 6.0:
+			if _t > 6.0 and _collapse_note.is_empty():
 				if damage.building_state(_target) != 2:
 					return _fail("a 140 m/s hit left the building standing (state %d)" % damage.building_state(_target))
 				if broken < 6:
 					return _fail("a 140 m/s building hit broke only %d joints" % broken)
 				var into := _aircraft.root_part.global_position.x - damage.building_bounds(_target).position.x
-				_summary.append("building hit: collapsed, %d/%d joints, root %.0f -> %.0f m/s, %.0f m in" % [
-						broken, _aircraft.parts.size() - 1, _start_speed, speed, into])
+				_collapse_note = "building hit: collapsed, %d/%d joints, root %.0f -> %.0f m/s, %.0f m in" % [
+						broken, _aircraft.parts.size() - 1, _start_speed, speed, into]
+			elif not _collapse_note.is_empty() and (damage.rubble.flying_count == 0 or _t > 30.0):
+				var rubble := damage.rubble
+				if rubble.spawned_total < 20 or rubble.shattered_total < 1:
+					return _fail("the building came down in only %d rubble blocks, %d shattered" % [
+							rubble.spawned_total, rubble.shattered_total])
+				if rubble.flying_count > 0:
+					return _fail("%d rubble blocks still moving 24 s after the collapse" % rubble.flying_count)
+				for i: int in rubble.body_count():
+					if rubble.body_at(i).collision_layer != 0 and rubble.body_at(i).global_position.y < -2.0:
+						return _fail("a rubble block fell through the ground (y %.1f)" % rubble.body_at(i).global_position.y)
+				var shown := rubble.shown_count()
+				_recorder.play()
+				_recorder.seek(0.0)
+				var at_start := rubble.shown_count()
+				_recorder.seek(1.0)
+				var at_end := rubble.shown_count()
+				if at_start != 0 or at_end != shown:
+					return _fail("rubble replay showed %d blocks at the start and %d of %d at the end" % [
+							at_start, at_end, shown])
+				# Back to a live world for the next scenarios.
+				PhysicsServer3D.set_active(true)
+				rubble.set_physics_process(true)
+				_recorder.queue_free()
+				_recorder = null
+				_summary.append("%s; rubble %d blocks, %d shattered, %d at rest, replay ok" % [
+						_collapse_note, rubble.spawned_total, rubble.shattered_total, shown])
 				_begin(1)
 		1:
 			if _t > 6.0:
@@ -94,9 +128,28 @@ func _physics_process(dt: float) -> bool:
 								_slides[0], _slides[1]])
 					_summary.append("belly slide: grass %.0f m, runway %.0f m, %d scars" % [
 							_slides[0], _slides[1], _director.scars.placed])
-					print("SMOKE PASS: %s | %s" % [_def.display_name, " | ".join(_summary)])
-					quit(0)
-					return true
+					var terrain := TerrainDamage.current
+					if terrain.trench_metres < 100.0:
+						return _fail("a belly slide on grass dug only %.0f m of furrow" % terrain.trench_metres)
+					# A 0.5 GJ hit straight down on open grass: a crater the
+					# ground really sinks into, a collider and all.
+					terrain.crater(CRATER_SPOT, 5.0e8, Vector3(0.0, -80.0, 0.0))
+					terrain.flush()
+					_scenario = 6
+					_t = 0.0
+		6:
+			if _t > 0.1:
+				var terrain := TerrainDamage.current
+				var floor_y := terrain.height_at(CRATER_SPOT.x, CRATER_SPOT.z)
+				var hit := root.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+						CRATER_SPOT + Vector3(0.0, 20.0, 0.0), CRATER_SPOT + Vector3(0.0, -20.0, 0.0), World.LAYER_WORLD))
+				if floor_y > -2.0 or hit.is_empty() or absf((hit["position"] as Vector3).y - floor_y) > 0.3:
+					return _fail("a 0.5 GJ impact dug to %.1f m, collider at %s" % [floor_y,
+							"nothing" if hit.is_empty() else "%.1f m" % (hit["position"] as Vector3).y])
+				_summary.append("furrow %.0f m, crater %.1f m deep" % [terrain.trench_metres, -floor_y])
+				print("SMOKE PASS: %s | %s" % [_def.display_name, " | ".join(_summary)])
+				quit(0)
+				return true
 	return false
 
 
@@ -153,6 +206,11 @@ func _begin(index: int) -> void:
 	_director = CrashDirector.new()
 	root.add_child(_director)
 	_director.setup(_aircraft, 1, 48)
+	if index == 0:
+		_recorder = CrashRecorder.new()
+		root.add_child(_recorder)
+		_recorder.setup(_aircraft, _director)
+		_recorder.start_recording()
 
 
 ## The first intact building with a collider whose height is in [lo, hi]

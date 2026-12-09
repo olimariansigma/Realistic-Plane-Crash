@@ -3,7 +3,7 @@ extends SceneTree
 ## Needs a display and a Vulkan driver; on a headless box use Xvfb + lavapipe:
 ## city flies into a city building at 120 m/s, forest skims a forest at 90 m/s.
 ## CRASHLAB_SHOT_EVERY=<s> also saves <out>_NN.png every <s> seconds on the way.
-##   xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway|air|approach|dive|lake|city|forest|hangar> <seconds> <out.png> [cam_mode] [yaw] [pitch] [zoom]
+##   xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway|air|approach|dive|crater|dig|lake|city|forest|hangar> <seconds> <out.png> [cam_mode] [yaw] [pitch] [zoom]
 
 var _scene: FlightScene
 var _t := 0.0
@@ -14,6 +14,7 @@ var _frames_after := 0
 var _hangar: Node
 var _cut_sent := false
 var _seq := 0
+var _dig_cam: Camera3D
 
 
 func _process(delta: float) -> bool:
@@ -23,7 +24,7 @@ func _process(delta: float) -> bool:
 		var game := GameState.instance()
 		game.selected_id = args[0] if args.size() > 0 else "abius_a320"
 		var mode: String = args[1] if args.size() > 1 else "runway"
-		game.start_mode = GameState.StartMode.AIRBORNE if mode in ["air", "dive", "city", "forest"] else (
+		game.start_mode = GameState.StartMode.AIRBORNE if mode in ["air", "dive", "crater", "city", "forest"] else (
 				GameState.StartMode.APPROACH if mode == "approach" else (
 				GameState.StartMode.DITCHING if mode == "lake" else GameState.StartMode.RUNWAY))
 		_seconds = float(args[2]) if args.size() > 2 else 1.0
@@ -35,11 +36,14 @@ func _process(delta: float) -> bool:
 			return false
 		_scene = (load("res://scenes/flight/flight.tscn") as PackedScene).instantiate() as FlightScene
 		root.add_child(_scene)
-		if mode == "dive":
-			# 25 degree dive from 120 m: hits the ground about 2 s in.
-			var basis := Basis(Vector3.RIGHT, deg_to_rad(-25.0)) * Basis(Vector3.FORWARD, deg_to_rad(12.0))
+		if mode == "dive" or mode == "crater":
+			# 25 degree dive from 120 m: hits the ground about 2 s in (crater:
+			# steeper, on the grass beside the runway).
+			var steep := 25.0 if mode == "dive" else 45.0
+			var basis := Basis(Vector3.RIGHT, deg_to_rad(-steep)) * Basis(Vector3.FORWARD, deg_to_rad(12.0))
 			var v := _scene.def.v_cruise * 0.75
-			_scene.aircraft.teleport(Transform3D(basis, World.RUNWAY_START + Vector3(0.0, 120.0, -300.0)),
+			var side := Vector3(0.0, 0.0, 0.0) if mode == "dive" else Vector3(250.0, 0.0, 0.0)
+			_scene.aircraft.teleport(Transform3D(basis, World.RUNWAY_START + side + Vector3(0.0, 120.0, -300.0)),
 					basis * Vector3(0.0, 0.0, -v))
 		if mode == "city":
 			# Level, at mid-height, into the first mid-rise building from the west.
@@ -58,12 +62,38 @@ func _process(delta: float) -> bool:
 					continue
 				var basis := Basis(Vector3.UP, -PI * 0.5)
 				_scene.aircraft.teleport(Transform3D(basis, at), Vector3(120.0, 0.0, 0.0))
+				if args.size() > 4 and args[4] == "side":
+					# A fixed camera off the building's south-west corner.
+					var cam := Camera3D.new()
+					_scene.add_child(cam)
+					var far := maxf(b.size.y, 40.0)
+					cam.global_position = b.get_center() + Vector3(-far * 1.3, far * 0.35 - b.size.y * 0.5 + 8.0, far * 1.6)
+					cam.look_at(Vector3(b.get_center().x, b.size.y * 0.3, b.get_center().z))
+					cam.current = true
+					_dig_cam = cam
 				break
 		if mode == "forest":
 			var basis := Basis(Vector3.UP, -PI * 0.5)
 			var at := Vector3(-1320.0, _scene.def.ground_clearance + 8.0, -800.0)
 			_scene.aircraft.teleport(Transform3D(basis, at), Vector3(90.0, 0.0, 0.0))
 			_scene.aircraft.controls.throttle = 0.7
+		if mode == "dig":
+			# Craters and a furrow dug by hand on the grass and the runway
+			# edge, seen from a fixed camera: checks the deformed ground draws.
+			var terrain := _scene.world.terrain
+			var o := World.RUNWAY_START + Vector3(70.0, 0.0, -120.0)
+			terrain.crater(o, 6.0e8, Vector3(0.0, -60.0, -10.0))
+			terrain.crater(o + Vector3(-60.0, 0.0, 40.0), 2.0e9, Vector3(0.0, -60.0, -10.0))
+			for k in 40:
+				terrain.plough(99, o + Vector3(-20.0, 0.0, 60.0 - float(k) * 2.0), 3.0e6, 60.0, 3.0, 1.0 / 30.0)
+				terrain._ticks += 1
+			terrain.flush()
+			var cam := Camera3D.new()
+			_scene.add_child(cam)
+			cam.global_position = o + Vector3(45.0, 22.0, 45.0)
+			cam.look_at(o + Vector3(-25.0, 0.0, 10.0))
+			cam.current = true
+			_dig_cam = cam
 		if mode == "lake":
 			# Ditching, a few metres above the lake heading west along it: the
 			# hull meets the water about a second in.
@@ -81,7 +111,9 @@ func _process(delta: float) -> bool:
 			_hangar.set("_drag_cooldown", 100.0)
 		if args.size() > 6:
 			_hangar.set("_zoom", float(args[6]))
-	if _t < 0.2 and _scene != null:
+	if _dig_cam != null:
+		_dig_cam.current = true
+	if _t < 0.2 and _scene != null and _dig_cam == null:
 		if args.size() > 4:
 			_scene.camera_rig.set_mode(int(args[4]) as CameraRig.Mode)
 		if args.size() > 5:
@@ -100,6 +132,13 @@ func _process(delta: float) -> bool:
 			var img := root.get_texture().get_image()
 			img.save_png(_out)
 			print("saved ", _out, " ", img.get_size())
+			if WorldDamage.current != null and WorldDamage.current.rubble != null:
+				var rubble := WorldDamage.current.rubble
+				print("rubble: %d blocks, %d shattered, %d flying, collapsed %d" % [rubble.spawned_total,
+						rubble.shattered_total, rubble.flying_count, WorldDamage.current.buildings_collapsed])
+			if TerrainDamage.current != null:
+				var terrain := TerrainDamage.current
+				print("terrain: craters %d, trench %.0f m, cells %d" % [terrain.craters, terrain.trench_metres, terrain.cells_used()])
 			quit(0)
 			return true
 	return false

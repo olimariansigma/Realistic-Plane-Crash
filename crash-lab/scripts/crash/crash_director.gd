@@ -58,6 +58,7 @@ var _q_kick: PackedFloat32Array
 var _queued: int = 0
 var _ticks_fx: int = 0
 var _released: int = 0
+var _rubble_dust_ms: int = 0
 
 
 func setup(target: Aircraft, quality: int, max_debris: int) -> void:
@@ -103,6 +104,10 @@ func setup(target: Aircraft, quality: int, max_debris: int) -> void:
 		damage.building_collapsed.connect(_on_building_collapsed)
 		damage.tree_felled.connect(_on_tree_felled)
 		damage.tank_ruptured.connect(_on_tank_ruptured)
+		if damage.rubble != null:
+			damage.rubble.shattered.connect(_on_rubble_shattered)
+	if TerrainDamage.current != null:
+		TerrainDamage.current.cratered.connect(_on_cratered)
 	_occupied.resize(aircraft.parts.size())
 	_occupied.fill(0)
 	for seat: Seat in aircraft.cabin.seats:
@@ -262,11 +267,34 @@ func _on_building_collapsed(center: Vector3, size: Vector3, color: Color) -> voi
 	debris.spawn_burst(center, Vector3.ZERO, 8.0, 6, color.darkened(0.2))
 
 
+## A rubble block breaking up: a puff of dust (one at a time; a pancaking
+## tower breaks dozens of blocks a second).
+func _on_rubble_shattered(pos: Vector3, size: float, color: Color) -> void:
+	var now := Time.get_ticks_msec()
+	if fx == null or now - _rubble_dust_ms < 120:
+		return
+	_rubble_dust_ms = now
+	fx.burst_dust(pos, clampf(size * 0.5, 1.5, 6.0))
+	if randf() < 0.3:
+		debris.spawn_burst(pos, Vector3.ZERO, 5.0, 2, color.darkened(0.25))
+
+
 ## A tree snapped by the aircraft: splinters and leaves.
 func _on_tree_felled(pos: Vector3, velocity: Vector3, height: float) -> void:
 	if fx != null and randf() < 0.35:
 		debris.spawn_burst(pos + Vector3(0.0, height * 0.5, 0.0), velocity * 0.3, 4.0, 1, Color(0.16, 0.3, 0.12))
 		fx.burst_dust(pos, 1.0)
+
+
+## A crater blasted out: soil (or broken concrete) thrown up and out, and
+## a cloud of dust. Ejecta leave at roughly the speed that throws them one
+## to two crater radii.
+func _on_cratered(pos: Vector3, radius: float, paved: bool) -> void:
+	var up := sqrt(9.81 * radius * 1.5)
+	var color := Color(0.42, 0.42, 0.43) if paved else Color(0.3, 0.22, 0.14)
+	debris.spawn_burst(pos + Vector3(0.0, 0.5, 0.0), Vector3(0.0, up, 0.0), up * 0.8,
+			clampi(int(radius * 1.5), 2, 8), color)
+	fx.burst_dust(pos, clampf(radius * 0.9, 1.5, 7.0))
 
 
 ## A fuel-farm tank torn open: a share of its fuel goes up as a fireball,

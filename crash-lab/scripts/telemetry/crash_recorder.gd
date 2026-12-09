@@ -60,6 +60,9 @@ var _window_frames: int = 0
 var _parts_end: int = 0
 var _freds_end: int = 0
 var _debris_end: int = 0
+var _chunks_end: int = 0
+## Building rubble, when the world has any (a fifth group of loose bodies).
+var _rubble: RubblePool
 
 var _event_frame: PackedInt32Array
 var _event_kind: PackedByteArray
@@ -94,6 +97,11 @@ func setup(aircraft: Aircraft, director: CrashDirector) -> void:
 	_debris_end = _bodies.size()
 	for i: int in director.chunks.body_count():
 		_track(director.chunks.body_at(i), false, loose)
+	_chunks_end = _bodies.size()
+	if WorldDamage.current != null and WorldDamage.current.rubble != null:
+		_rubble = WorldDamage.current.rubble
+		for i: int in _rubble.body_count():
+			_track(_rubble.body_at(i), false, loose)
 	var total := _bodies.size()
 	_head.resize(total)
 	_count.resize(total)
@@ -115,6 +123,12 @@ func setup(aircraft: Aircraft, director: CrashDirector) -> void:
 	if WorldDamage.current != null:
 		WorldDamage.current.record = record_action
 		add_reset(WorldDamage.current.reset_visuals)
+	if _rubble != null:
+		_rubble.record = record_action
+		add_reset(_rubble.reset_visuals)
+	if TerrainDamage.current != null:
+		TerrainDamage.current.record = record_action
+		add_reset(TerrainDamage.current.reset_visuals)
 	set_physics_process(false)
 	set_process(false)
 	# Run after the aircraft and pools so each tick's final state is captured.
@@ -228,7 +242,9 @@ func _physics_process(_dt: float) -> void:
 	if _director.debris.flying_count > 0:
 		_record_range(_freds_end, _debris_end, frame)
 	if _director.chunks.flying_count > 0:
-		_record_range(_debris_end, _bodies.size(), frame)
+		_record_range(_debris_end, _chunks_end, frame)
+	if _rubble != null and _rubble.flying_count > 0:
+		_record_range(_chunks_end, _bodies.size(), frame)
 
 
 func _record_range(from: int, to: int, frame: int) -> void:
@@ -297,6 +313,9 @@ func play() -> void:
 		_director.debris.process_mode = Node.PROCESS_MODE_DISABLED
 		_director.chunks.process_mode = Node.PROCESS_MODE_DISABLED
 		_director.set_physics_process(false)
+		if _rubble != null:
+			# Its _process still draws the blocks where the replay puts them.
+			_rubble.set_physics_process(false)
 		for body: RigidBody3D in _bodies:
 			# Transforms are written per rendered frame, not per physics tick.
 			body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF

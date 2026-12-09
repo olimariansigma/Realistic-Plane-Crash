@@ -18,8 +18,11 @@ extends Node3D
 ## concrete to stop (2.9 GJ over ~30 m^2 of section: ~1 MPa). Light sheds
 ## 0.06 MPa, glass-clad steel frames 0.15, brick 0.2, concrete frames 0.35.
 ## Once a building has absorbed COLLAPSE_ENERGY per cubic metre of its volume
-## it collapses: it settles into a rubble heap over a few seconds in a cloud
-## of dust.
+## it collapses, in a cloud of dust. With a RubblePool (the game) it comes
+## apart into real blocks (`_break_up`): the bottom RUBBLE_SHARE of its height
+## is a heap that stays put, the storeys up to CRUSH_SHARE are crushed to
+## dust, and everything above falls onto the heap (and onto the wreck) and
+## shatters. Without one it settles into a drawn rubble heap.
 ##
 ## Trees. Any part sweeping through a trunk below the crown top snaps it
 ## (TREE_ENERGY * scale^3, ~40 kJ for a mid-size tree, the energy to break a
@@ -44,6 +47,12 @@ const COLLAPSE_ENERGY := 1500.0
 const COLLAPSE_TIME := 3.5
 ## Rubble heap height as a share of the building's.
 const RUBBLE_SHARE := 0.14
+## Up to this share of the height the storeys are crushed; above it they fall.
+const CRUSH_SHARE := 0.3
+## Blocks a building breaks into at most (and at most half the pool).
+const RUBBLE_BLOCKS := 56
+## Blocks are no smaller than this (m).
+const RUBBLE_MIN_BLOCK := 2.0
 const TREE_ENERGY := 4.0e4
 const TREE_SPEED := 6.0
 const TREE_FALL_TIME := 1.6
@@ -67,6 +76,7 @@ var _b_absorbed: PackedFloat32Array = PackedFloat32Array()
 var _b_grid: Dictionary = {}
 var _b_top: float = 0.0
 var _boxes: MultiMesh
+var _box_src: WorldBoxes
 ## Pristine transforms and colours of every box touched, for the replay.
 var _box_saved: Dictionary = {}
 # Collapse animations: building id -> seconds since it started.
@@ -90,6 +100,8 @@ var _tank_hit: PackedByteArray = PackedByteArray()
 
 ## Set by the CrashRecorder: records collapses and falls for the replay.
 var record: Callable
+## The blocks collapsing buildings come down in (none in bare tests).
+var rubble: RubblePool
 ## Counts for the crash report.
 var buildings_collapsed: int = 0
 var trees_felled: int = 0
@@ -139,8 +151,9 @@ func attach_box(index: int) -> void:
 	_b_boxes[_b_boxes.size() - 1] = boxes
 
 
-func set_box_multimesh(mm: MultiMesh) -> void:
+func set_box_multimesh(mm: MultiMesh, source: WorldBoxes) -> void:
 	_boxes = mm
+	_box_src = source
 
 
 ## One tree: its MultiMesh, instance index, the instance transform, the
@@ -332,7 +345,7 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 		_b_absorbed[id] += energy
 		aircraft.obstacle_hit(part, at, dir * -f * dt, energy, speed)
 	if _b_state[id] == 1 and _b_absorbed[id] >= COLLAPSE_ENERGY * bounds.get_volume():
-		_collapse(id)
+		_collapse(id, aircraft)
 
 
 ## Area a part presents along `dir`: its hull box, 70 % filled. Wings and
@@ -350,13 +363,112 @@ func _frontal_area(part: AircraftPart, dir: Vector3) -> float:
 	return 0.7 * (absf(local.x) * s.y * s.z + absf(local.y) * s.x * s.z + absf(local.z) * s.x * s.y)
 
 
-func _collapse(id: int) -> void:
+func _collapse(id: int, aircraft: Aircraft) -> void:
 	_b_state[id] = 2
 	buildings_collapsed += 1
-	_show_collapse(false, id)
-	if record.is_valid():
-		record.call(_show_collapse.bind(id))
+	if rubble != null and _boxes != null:
+		_hide_building(false, id)
+		if record.is_valid():
+			record.call(_hide_building.bind(id))
+		_break_up(id, aircraft)
+	else:
+		_show_collapse(false, id)
+		if record.is_valid():
+			record.call(_show_collapse.bind(id))
 	building_collapsed.emit(_b_aabb[id].get_center(), _b_aabb[id].size, _b_color[id])
+
+
+## Swaps building `id` for rubble blocks: a heap over its footprint, and
+## blocks cut from every box above CRUSH_SHARE of its height, falling. No
+## block is put where a part of the aircraft is (it has crushed that bit).
+func _break_up(id: int, aircraft: Aircraft) -> void:
+	var bounds := _b_aabb[id]
+	var base_y := bounds.position.y
+	var full := bounds.size.y
+	var cut_y := base_y + full * CRUSH_SHARE
+	var heap_h := full * RUBBLE_SHARE
+	var parts: Array[AABB] = []
+	if aircraft != null:
+		for part: AircraftPart in aircraft.parts:
+			parts.append(_world_aabb(part).grow(0.5))
+	var volume := 0.0
+	for k: int in _b_boxes[id]:
+		var xf0: Transform3D = _box_saved[k][0]
+		volume += xf0.basis.x.length() * xf0.basis.y.length() * xf0.basis.z.length()
+	var budget := mini(RUBBLE_BLOCKS, rubble.limit / 2)
+	var block := maxf(RUBBLE_MIN_BLOCK, pow(volume / float(maxi(budget, 1)), 1.0 / 3.0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id * 7919 + 13
+	var boxes := _b_boxes[id]
+	for n: int in boxes.size():
+		var k := boxes[n]
+		var xf0: Transform3D = _box_saved[k][0]
+		var col: Color = _box_saved[k][1]
+		var custom := _box_src.custom_of(k)
+		var basis := xf0.basis.orthonormalized()
+		var size := Vector3(xf0.basis.x.length(), xf0.basis.y.length(), xf0.basis.z.length())
+		var dusty := col.lerp(Color(0.42, 0.4, 0.37), 0.35)
+		var nx := maxi(1, roundi(size.x / block))
+		var nz := maxi(1, roundi(size.z / block))
+		var cx := size.x / float(nx)
+		var cz := size.z / float(nz)
+		if n == 0 and heap_h > 0.3:
+			# The heap: the bottom floors, slumped and spread a little.
+			var hx := mini(nx, 4)
+			var hz := mini(nz, 4)
+			for a: int in hx:
+				for c: int in hz:
+					var local := Vector3(((float(a) + 0.5) / float(hx) - 0.5) * size.x * 1.08, 0.0,
+							((float(c) + 0.5) / float(hz) - 0.5) * size.z * 1.08)
+					var h := heap_h * rng.randf_range(0.7, 1.2)
+					var at := Vector3(xf0.origin.x, base_y + h * 0.5 - 0.3, xf0.origin.z) + basis * local
+					var tilt := basis * Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), 0.0, rng.randf_range(-0.08, 0.08)))
+					var bsize := Vector3(size.x / float(hx) * 1.02, h, size.z / float(hz) * 1.02)
+					if not _clear_of(parts, tilt, bsize, at):
+						continue
+					rubble.spawn(Transform3D(tilt, at), bsize, Vector3.ZERO, Vector3.ZERO, dusty,
+							Color(RubblePool.STYLE_RUBBLE, custom.g, 0.0, 0.0), true)
+		var bottom := xf0.origin.y - size.y * 0.5
+		var top := xf0.origin.y + size.y * 0.5
+		var lo := maxf(bottom, cut_y)
+		if top - lo < 0.5:
+			continue
+		var ny := maxi(1, roundi((top - lo) / block))
+		var cy := (top - lo) / float(ny)
+		for b: int in ny:
+			for a: int in nx:
+				for c: int in nz:
+					var local := Vector3((float(a) + 0.5) * cx - size.x * 0.5, 0.0, (float(c) + 0.5) * cz - size.z * 0.5)
+					var at := basis * local + Vector3(xf0.origin.x, lo + (float(b) + 0.5) * cy, xf0.origin.z)
+					var bsize := Vector3(cx, cy, cz) * 0.97
+					if not _clear_of(parts, basis, bsize, at):
+						continue
+					var vel := Vector3(rng.randf_range(-0.6, 0.6), -1.5 - 0.1 * float(b), rng.randf_range(-0.6, 0.6))
+					var spin := Vector3(rng.randf_range(-0.2, 0.2), rng.randf_range(-0.1, 0.1), rng.randf_range(-0.2, 0.2))
+					if rubble.spawn(Transform3D(basis, at), bsize, vel, spin, col, custom) < 0:
+						return
+
+
+## True if a box of `size` at `at` turned by `basis` overlaps none of `boxes`.
+static func _clear_of(boxes: Array[AABB], basis: Basis, size: Vector3, at: Vector3) -> bool:
+	var e := size * 0.5
+	var ext := Vector3(
+			absf(basis.x.x) * e.x + absf(basis.y.x) * e.y + absf(basis.z.x) * e.z,
+			absf(basis.x.y) * e.x + absf(basis.y.y) * e.y + absf(basis.z.y) * e.z,
+			absf(basis.x.z) * e.x + absf(basis.y.z) * e.y + absf(basis.z.z) * e.z)
+	var box := AABB(at - ext, ext * 2.0)
+	for other: AABB in boxes:
+		if box.intersects(other):
+			return false
+	return true
+
+
+## Takes building `id` off the map (its rubble blocks stand in for it).
+func _hide_building(_instant: bool, id: int) -> void:
+	for k: int in _b_boxes[id]:
+		_save_box(k)
+		var xf0: Transform3D = _box_saved[k][0]
+		_boxes.set_instance_transform(k, Transform3D(Basis.IDENTITY.scaled(Vector3(0.001, 0.001, 0.001)), xf0.origin))
 
 
 ## Call arguments come before bound ones: `instant` (from the recorder) first.
@@ -373,7 +485,7 @@ func _show_collapse(instant: bool, id: int) -> void:
 
 func _save_box(k: int) -> void:
 	if _boxes != null and not _box_saved.has(k):
-		_box_saved[k] = [_boxes.get_instance_transform(k), _boxes.get_instance_color(k)]
+		_box_saved[k] = [_box_src.transform_of(k), _box_src.color_of(k)]
 
 
 ## Collapse progress `t` 0..1: the first box (the building's body) sinks to

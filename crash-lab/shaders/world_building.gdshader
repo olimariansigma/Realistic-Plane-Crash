@@ -4,7 +4,8 @@ render_mode cull_back;
 // Procedural facades for unit boxes drawn through one MultiMesh. Per instance:
 // COLOR = base (wall) colour, INSTANCE_CUSTOM = (style, seed, roof type, band flag).
 // Styles: 0 glass curtain wall, 1 concrete with punched windows, 2 brick,
-// 3 painted metal, 4 vehicle, 5 warehouse. Roof type 1 = helipad.
+// 3 painted metal, 4 vehicle, 5 warehouse, 6 rubble (broken concrete, all
+// faces alike; RubblePool's shattered pieces). Roof type 1 = helipad.
 
 varying vec4 v_fac;   // u, v (metres), face width, 1 for roofs
 varying vec3 v_dims;  // box size in metres
@@ -170,6 +171,19 @@ void fragment() {
 				spec = 0.4 * shop;
 			}
 		}
+	}
+	if (st > 5.5) {
+		// ---- rubble ----
+		vec2 q = v_fac.xy;
+		float n1 = hash21(floor(q * 1.7) + seed * 37.0);
+		float n2 = hash21(floor(q * 5.3) + seed * 11.0);
+		col = mix(vec3(0.43, 0.41, 0.38), base, 0.35) * (0.72 + 0.22 * n1 + 0.12 * n2);
+		// Cracks.
+		vec2 g = abs(fract(q * 0.9 + vec2(n1, n2) * 0.2) - 0.5);
+		col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.05, min(g.x, g.y)));
+		emis = vec3(0.0);
+		rough = 1.0;
+		spec = 0.05;
 	}
 	ALBEDO = col;
 	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);

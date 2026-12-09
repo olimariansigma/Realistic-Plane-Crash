@@ -57,6 +57,11 @@ var _cloud_drift := Vector2.ZERO
 var _colliders: WorldColliders
 ## Buildings, trees and tanks that an aircraft can wreck.
 var damage: WorldDamage
+## Rubble blocks a collapsing building may use, by graphics quality.
+const RUBBLE_BY_QUALITY: Array[int] = [64, 112, 160]
+## Ground that craters and ploughs.
+var terrain: TerrainDamage
+var _phys: PhysicsMaterial
 var _forests: Array[Vector4] = []
 
 
@@ -65,6 +70,10 @@ func _ready() -> void:
 	phys.friction = 0.7
 	phys.bounce = 0.0
 	_colliders = WorldColliders.new(self, phys)
+	_phys = phys
+	terrain = TerrainDamage.new()
+	terrain.name = "Terrain"
+	add_child(terrain)
 	damage = WorldDamage.new()
 	damage.name = "Damage"
 	add_child(damage)
@@ -80,12 +89,28 @@ func _ready() -> void:
 	_build_lake()
 	_build_ridge()
 	_scatter_trees(trees)
-	damage.set_box_multimesh(boxes.build(self))
+	var box_mm := boxes.build(self)
+	damage.set_box_multimesh(box_mm, boxes)
+	var rubble := RubblePool.new()
+	rubble.name = "Rubble"
+	damage.add_child(rubble)
+	rubble.setup(RUBBLE_BY_QUALITY[2], box_mm.mesh, phys)
+	rubble.limit = RUBBLE_BY_QUALITY[1]
+	damage.rubble = rubble
 	trees.build(self, damage)
+	# Every flat ground surface hides itself over a dug hole.
+	for child: Node in get_children():
+		var gi := child as GeometryInstance3D
+		if gi != null and (gi.layers & RENDER_GROUND) != 0 and gi.material_override is ShaderMaterial:
+			terrain.register_material(gi.material_override as ShaderMaterial)
 
 
 ## Applies the graphics quality tier (0 low, 1 medium, 2 high).
 func apply_quality(quality: int) -> void:
+	terrain.set_quality(quality)
+	# Only before anything has come down: the pool keeps its slots after.
+	if damage.rubble != null and damage.rubble.spawned_total == 0:
+		damage.rubble.limit = RUBBLE_BY_QUALITY[clampi(quality, 0, 2)]
 	sun.shadow_enabled = quality >= 1
 	# Cascades: a small sharp one around the aircraft (the first 12-15 % of
 	# the distance, ~25-40 m), coarser ones beyond. One orthogonal map over
@@ -260,7 +285,7 @@ func _plan_forests() -> void:
 func _build_ground() -> void:
 	# A thick slab rather than a plane: nothing tunnels through at 250 m/s.
 	# The lake's basin is cut into it (Lake.build_ground).
-	Lake.build_ground(_colliders, 80000.0)
+	terrain.setup(_colliders, _phys, Lake.build_ground(_colliders, 80000.0), Lake.hole_rect())
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(80000.0, 80000.0)
 	mesh.subdivide_width = 8

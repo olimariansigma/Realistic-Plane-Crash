@@ -985,6 +985,11 @@ func _plough(part: AircraftPart, dt: float) -> void:
 	# Never more than half the part's sliding momentum in one step.
 	var f := minf(mu * part.ground_load / dt, 0.5 * part.mass * slide / dt)
 	part.push_force(v * (-f / slide), at)
+	if TerrainDamage.current != null:
+		# The soil it bulldozes: a trench as wide as the part's footprint.
+		var s := part.hull_aabb.size
+		var width := clampf(0.5 * minf(s.x, s.z), 0.8, 5.0)
+		TerrainDamage.current.plough(part.index, at, f, slide, width, dt)
 
 
 ## Water slamming against a part: the share of the energy that crushes

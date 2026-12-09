@@ -28,14 +28,14 @@ All commands run from `crash-lab/` (the Godot project root).
 | `godot --headless --path . -s res://tools/gen_sounds.gd` | Regenerates `assets/sounds/*.res` (every sound in the game). |
 | `godot --headless --path . -s res://tools/gen_atlas.gd` | Repaints `assets/atlas.png`. Keep its `.import` at VRAM compression, high quality, mipmaps on. |
 | `godot --headless --path . --fixed-fps 60 -s res://tools/bench.gd -- <id>` | Simulation frame-time benchmark: cruise, crash, wreck at rest. |
-| `godot --headless --path . --fixed-fps 60 -s res://tools/belly_probe.gd -- <id> [sink] [bank]` | Gear-up belly landing on the runway and on the grass: slide, peak g, broken joints, scars. Tunes soil ploughing. |
+| `godot --headless --path . --fixed-fps 60 -s res://tools/belly_probe.gd -- <id> [sink] [bank]` | Gear-up belly landing on the runway and on the grass: slide, peak g, broken joints, scars, furrow metres and cells dug. Tunes soil ploughing. Baseline A320 grass: 831 m, 6.5 g, 0 joints; ground deformation must not change it. |
 | `CRASHLAB_LOADS=1 godot ... -s res://tests/smoke_flight.gd -- <id>` | Same test, plus every joint's peak load ratio (also prints seat detail in `smoke_crash.gd`). |
 | `tools/export_packs.sh ["notes"]` | Exports the game as resource packs (`build/packs/crash-lab-<android\|windows\|linux>.pck`, platforms from `PACK_PLATFORMS`) plus `manifest.json`. |
 | `tools/build_launcher.sh [android] [windows] [linux]` | Exports the launcher (`../launcher/`): `launcher/build/CrashLab.apk` (same package and key as the old app, so it installs over it), `CrashLab-Windows.zip`, a Linux build for tests. Each carries the current game pack for its platform (`BUNDLE`, default "android windows"; run `export_packs.sh` first), so a fresh install plays at once, offline too. |
 | `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
 | `tools/publish_release.sh "<notes>"` | Exports packs and launcher, scans every file for keys, and pushes them to the `releases` branch of this public repo (manifest, packs named by build, installers under `launcher/`), then checks they download without a login. Commit first: the build number is the commit count. The user allowed pushes to `releases` for this. GitHub releases cannot be created from Claude's cloud sessions (HTTP 403). |
 | `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
-| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|lake\|city\|forest\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `lake` starts it a few metres above the lake, ditching; `city` flies it into a building at 120 m/s; `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. |
+| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
 Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
@@ -67,6 +67,11 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
    that rupture into fireballs, pool fires and burning trails, and a
    destructible world (buildings breached and collapsed, trees felled, fuel
    farm tanks). `tests/smoke_obstacles.gd` covers it.
+12. **Ground and buildings destroyed for real** - done: impacts dig craters
+   the wreck collides with and sliding parts plough drawn furrows
+   (`TerrainDamage`); collapsing buildings come down as physical rubble
+   blocks that fall, land on the wreck and shatter (`RubblePool`), with
+   their own broken-concrete look, and all of it replays.
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
@@ -106,10 +111,12 @@ scripts/
   flight/           FlightScene, CameraRig
   hangar/           Hangar
   world/            World (sky, ground, runway, lake, ridge), Lake, WorldAirport, WorldCity,
-                    WorldBoxes / WorldTrees (MultiMesh batches), WorldColliders, WorldMeshBuilder
+                    WorldBoxes / WorldTrees (MultiMesh batches), WorldColliders, WorldMeshBuilder,
+                    WorldDamage, TerrainDamage (craters, furrows), RubblePool
   ui/               controls/, hud/, hangar/, report/, settings
 shaders/            airframe (crumple, cutaway, atlas), interior, ground, runway, hangar_wall,
-                    world_* (buildings, city blocks, paved areas, hills, water)
+                    world_* (buildings, city blocks, paved areas, hills, water),
+                    terrain_patch + terrain_hole.gdshaderinc (dug ground)
 tests/              smoke_*.gd headless tests (SceneTree scripts)
 tools/              gates, toolchain, generators, probes, benchmark
 build/              export output (git-ignored)
@@ -349,7 +356,7 @@ built is marked *(planned)*.
     through the smashed floors), parts directly behind another one in the
     same building get 0.2 of it, wings and tail surfaces count as plates
     (their hull box is several times thicker than the panel), and the building collapses after absorbing
-    1500 J per cubic metre (sinks to a rubble heap in dust). Above 18 m/s
+    1500 J per cubic metre (see Demolition below). Above 18 m/s
     the box collider is switched off (breached) and the aircraft goes in;
     slower it is a wall. Pressures: shed 0.06, glass 0.15, brick 0.2,
     concrete 0.35 MPa. Measured: an A320 at 140 m/s stops about 25 m into a
@@ -357,9 +364,45 @@ built is marked *(planned)*.
     tanks rupture above 12 m/s into 12 t of burning fuel. A building that
     spans several grid cells must be counted once per part (`_seen`): it
     was found four times and stopped an A320 dead.
+  - Ground deformation (`TerrainDamage`, `World.terrain`). The world is a
+    grid of 64 m cells; the first dig in a cell gives it a slot (65 x 65
+    heights, 1 m apart) in two float atlases (6 x 6 slots: height, turned
+    soil) that every ground shader reads (`terrain_hole.gdshaderinc`: flat
+    ground, runway, paved and city shaders discard over a hole, scars hide
+    on dug ground). A grid mesh per slot (`terrain_patch.gdshader`) draws
+    the hole: soil, spoil, clods, broken concrete on the runway. Slots by
+    quality 12 / 24 / 36. Craters: volume = impact energy x (vertical share
+    of the velocity)^2 / 3 MJ per m^3 (30 on concrete), a bowl half (0.3 on
+    concrete) as deep as its radius with a rim; hits within 10 m and 1 s
+    grow one crater (a dive digs one hole, not a cluster). Furrows: the
+    plough work per metre / 0.4 MJ/m^3 is the cross-section, at most 0.6 m
+    deep, berms either side. Only craters change the colliders: a cratered
+    cell becomes a `HeightMapShape3D` (the slabs are rebuilt around it) over
+    floor blocks just below its lowest point. Furrows are drawn only, and a
+    crater may take over the oldest furrow-only slot when all are in use.
+    Measured: A320 belly slide on grass unchanged (831 m, 6.5 g, 0 joints,
+    ~1500 m of furrow); a 0.5 GJ vertical hit digs a 3 m deep crater.
+  - Demolition (`RubblePool`, 64 / 112 / 160 bodies by quality, one
+    MultiMesh drawn with the building shader). A collapsing building
+    (`WorldDamage._break_up`) is swapped for blocks (at most 56, at least
+    2 m): the bottom 14 % of its height is a heap of frozen blocks, the
+    storeys up to 30 % are crushed to dust, everything above falls onto the
+    heap. A block whose velocity changes by more than 7 m/s in a tick (it
+    hit the heap, the ground, another block or the wreck) splits into up to
+    eight halves (rubble style 6: broken concrete); small pieces hit above
+    18 m/s are pulverised. Blocks are 250 kg/m^3, on the world layer and
+    see the airframe, so falling floors land on the wreck through contact
+    loads (not counted as ground: only static bodies are). Blocks still for
+    1 s freeze in place (still solid); a settled block is reused only when
+    nothing is free and leaves a drawn copy behind. No block spawns where
+    an aircraft part is. Measured: a 52 m building hit by an A320 at
+    140 m/s comes down in ~400 blocks, ~100 shatters, at rest in ~15 s.
   - Replay of all of this: `CrashRecorder` stores visual changes as ACTION
     events (a Callable taking `instant: bool`); resets registered with
-    `add_reset` clear scars, fires and world damage on rewind.
+    `add_reset` clear scars, fires and world damage on rewind. Rubble bodies
+    are a fifth recorded group; each block's placement, split and removal
+    is an ACTION, and `RubblePool._process` keeps drawing during the replay
+    (only its physics is stopped).
   - `DebrisPool`: fixed set of fragment bodies, oldest recycled first, frozen
     to static with collisions off 0.6 s after they stop. `FxPool`: pooled
     fire/smoke/dust emitters. `CrashDirector` maps structural events to both
@@ -720,6 +763,29 @@ Made without asking, per the brief. Revisit if they stop fitting.
   other instance in the tile with a zero transform and colour, so the
   forest vanished and the felled trees turned black. Their instances have
   `PHYSICS_INTERPOLATION_MODE_OFF`.
+
+- **Never let a sliding hull cross a seam between two static bodies.** In
+  Jolt a box butted flush against a height field (or two height fields
+  side by side), even perfectly coplanar, gave a 20 t hull sliding at
+  50 m/s a ~40 g jolt (an internal edge across two bodies cannot be
+  smoothed). Each dug cell's collider reaches 5 m past the cell and dips
+  0.04 m at its border, rising 0.03 m over the neighbour's rim, so each
+  body's edge lies under the other's surface (`TerrainDamage._edge_profile`).
+- **Height-field cells are not as smooth as the slab, and furrows must not
+  collide.** Even flat height-field cells turned a straight A320 grass belly
+  slide (831 m) into a 690 m ground loop, and real furrows under the hull
+  gave 77 g and 10 broken joints. So only craters change the colliders.
+- **A height field has no thickness.** Bodies pushed half under it fall
+  through: the stowed gear legs of a dive, re-enabled inside the ground,
+  dropped 11 m into the pit. Thick floor blocks fill a dug cell up to
+  0.15 m under its lowest point.
+- **`queue_free()` keeps a body colliding until the frame ends.** Replaced
+  ground slabs get `collision_layer = 0` first.
+- **A MultiMesh cannot be read back headless.** The dummy renderer stores no
+  instance data: `get_instance_transform` returned identity, so the first
+  rubble heap was cut from 1 m boxes at the world origin, on the runway,
+  and stopped the next belly-landing test after 160 m. `WorldBoxes` keeps
+  the data (`transform_of`, `color_of`, `custom_of`).
 
 - **`WorldMeshBuilder.blob()` faces must wind clockwise seen from above.**
   It emitted them counter-clockwise, so the lake was back-face culled and

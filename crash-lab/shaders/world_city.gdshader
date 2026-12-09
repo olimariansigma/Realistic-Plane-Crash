@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, specular_disabled;
 #include "res://shaders/clouds.gdshaderinc"
+#include "res://shaders/terrain_hole.gdshaderinc"
 // City ground: street grid, lane markings, crossings, pavements and lots.
 // block_map (one texel per block): R = lot type (0 grass, 1 concrete, 2 park).
 
@@ -35,6 +36,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (terrain_dug(wp)) {
+		discard;
+	}
 	vec2 rel = vec2(wp.x - origin.x, origin.y - wp.y);
 	vec2 span = grid * pitch;
 	vec2 cell = floor(rel / pitch);
