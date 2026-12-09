@@ -71,7 +71,10 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
    the wreck collides with and sliding parts plough drawn furrows
    (`TerrainDamage`); collapsing buildings come down as physical rubble
    blocks that fall, land on the wreck and shatter (`RubblePool`), with
-   their own broken-concrete look, and all of it replays.
+   their own broken-concrete look, and all of it replays. The airport too:
+   terminal (eight sections), jet bridges, hangars, tower and radar house
+   are breached, crushed through the roof, cave in under a wreck lying on
+   them and come down in rubble.
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
@@ -349,7 +352,14 @@ built is marked *(planned)*.
     (`ChunkPool/DebrisPool.blast`). Particle node scale spreads particles
     but does not enlarge the quads, so `FxPool` sets every size in metres.
   - Destructible world (`WorldDamage`, `WorldDamage.current`): city
-    buildings, airport tanks and trees are registered at build time.
+    buildings, airport structures, airport tanks and trees are registered
+    at build time. City buildings are WorldBoxes instances
+    (`add_building`); the airport's terminal (in `TERMINAL_SEGMENTS` = 8
+    sections of 55 m), each jet bridge, hangar, the tower and the radar
+    house are each their own mesh, registered with `add_structure(nodes,
+    volumes, bodies, ...)`: the nodes are hidden when it collapses and the
+    volumes (unit-box transform, colour, style) are what its rubble is cut
+    from (`WorldAirport._begin_structure/_end_structure/_vol`).
     `interact()` runs each tick after the contacts: a part inside a building
     takes its crushing pressure over its frontal area through `push_force`
     (so joints break), against horizontal motion only (the wreck then drops
@@ -358,7 +368,12 @@ built is marked *(planned)*.
     (their hull box is several times thicker than the panel), and the building collapses after absorbing
     1500 J per cubic metre (see Demolition below). Above 18 m/s
     the box collider is switched off (breached) and the aircraft goes in;
-    slower it is a wall. Pressures: shed 0.06, glass 0.15, brick 0.2,
+    slower it is a wall. A part dropping into a building faster than 4 m/s
+    is also slowed through the roof and floors (half the crush pressure
+    over its plan area). A wreck lying on a standing roof makes it cave in
+    (breach and collapse at once) when its weight over a quarter of the
+    hull boxes' plan overlap passes 3 % of the crush pressure: concrete
+    ~1.1 t/m^2, glass ~460 kg/m^2, sheds ~180 kg/m^2. Pressures: shed 0.06, glass 0.15, brick 0.2,
     concrete 0.35 MPa. Measured: an A320 at 140 m/s stops about 25 m into a
     concrete-framed building (~25 g) and brings it down. Trees fall (topple 1.6 s) for 40 kJ x scale^3;
     tanks rupture above 12 m/s into 12 t of burning fuel. A building that
@@ -387,7 +402,9 @@ built is marked *(planned)*.
     (`WorldDamage._break_up`) is swapped for blocks (at most 56, at least
     2 m): the bottom 14 % of its height is a heap of frozen blocks, the
     storeys up to 30 % are crushed to dust, everything above falls onto the
-    heap. A block whose velocity changes by more than 7 m/s in a tick (it
+    heap as floor slabs 40 % of their storey band thick (`SLAB_SHARE`: a
+    building is mostly air; full-height blocks piled 11 m of rubble on a
+    14 m terminal and the wreck sat on top). A block whose velocity changes by more than 7 m/s in a tick (it
     hit the heap, the ground, another block or the wreck) splits into up to
     eight halves (rubble style 6: broken concrete); small pieces hit above
     18 m/s are pulverised. Blocks are 250 kg/m^3, on the world layer and
@@ -396,7 +413,9 @@ built is marked *(planned)*.
     1 s freeze in place (still solid); a settled block is reused only when
     nothing is free and leaves a drawn copy behind. No block spawns where
     an aircraft part is. Measured: a 52 m building hit by an A320 at
-    140 m/s comes down in ~400 blocks, ~100 shatters, at rest in ~15 s.
+    140 m/s comes down in ~200 blocks, ~80 shatters; a terminal section
+    hit at 90 m/s in ~130 blocks; an A320 set down on the terminal roof
+    caves it in and ends up 2.6 m above the apron.
   - Replay of all of this: `CrashRecorder` stores visual changes as ACTION
     events (a Callable taking `instant: bool`); resets registered with
     `add_reset` clear scars, fires and world damage on rewind. Rubble bodies

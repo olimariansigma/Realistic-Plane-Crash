@@ -2,12 +2,17 @@ class_name WorldAirport
 extends RefCounted
 ## The airfield east of the runway (x > 150): taxiways, apron, terminal with
 ## jet bridges, control tower, hangars, radar, car park, roads, plus the fuel
-## farm to the west and the runway/taxiway lights. Surfaces and solids are
-## merged into two meshes; vehicles go through WorldBoxes; lights are one
-## MultiMesh.
+## farm to the west and the runway/taxiway lights. Surfaces and minor solids
+## are merged into two meshes; vehicles go through WorldBoxes; lights are one
+## MultiMesh. Every building an aircraft can bring down (the terminal in
+## TERMINAL_SEGMENTS sections, each jet bridge, hangar, the tower and the
+## radar house) is its own mesh, registered with WorldDamage with the boxes
+## its rubble is cut from.
 
 const Y_PAVE := 0.05
 const Y_MARK := 0.08
+## The 440 m terminal comes down a section at a time.
+const TERMINAL_SEGMENTS := 8
 
 var _solid := WorldMeshBuilder.new()
 var _paved := WorldMeshBuilder.new()
@@ -23,12 +28,19 @@ var _white := Color(0.88, 0.88, 0.86)
 var _red := Color(0.78, 0.12, 0.1)
 var _roof := Color(0.5, 0.52, 0.55)
 var _damage: WorldDamage
+var _parent: Node3D
+var _solid_mat: ShaderMaterial
+# The shared builder while a structure is being built into its own.
+var _main_solid: WorldMeshBuilder
 
 
 func build(parent: Node3D, col: WorldColliders, boxes: WorldBoxes, damage: WorldDamage = null) -> void:
 	_col = col
 	_boxes = boxes
 	_damage = damage
+	_parent = parent
+	_solid_mat = ShaderMaterial.new()
+	_solid_mat.shader = load("res://shaders/world_solid.gdshader") as Shader
 	_rng.seed = 5150
 	_build_surfaces()
 	_build_tower(Vector3(260.0, 0.0, -450.0))
@@ -112,9 +124,11 @@ func _build_surfaces() -> void:
 # ------------------------------------------------------------------- solids
 
 func _build_tower(c: Vector3) -> void:
+	_begin_structure()
 	var stone := Color(0.72, 0.72, 0.7)
+	var bodies: Array = []
 	_solid.wall_box(c, Vector3(26.0, 7.0, 26.0), 0.0, stone, 7, 0.0, _roof, 0)
-	_col.box_on("TowerBase", c, Vector3(26.0, 7.0, 26.0))
+	bodies.append(_col.box_on("TowerBase", c, Vector3(26.0, 7.0, 26.0)))
 	# Tapered octagonal shaft, y 7..43, with red/white bands near the top.
 	var segs: Array[Vector3] = [Vector3(7.0, 30.0, 0), Vector3(30.0, 34.0, 1), Vector3(34.0, 38.0, 2),
 			Vector3(38.0, 43.0, 1)]
@@ -124,14 +138,14 @@ func _build_tower(c: Vector3) -> void:
 		var r1 := 5.8 - (s.y - 7.0) / 36.0 * 1.2
 		_solid.frustum(c + Vector3(0.0, s.x, 0.0), r0, r1, s.y - s.x, 8, colr, 7 if int(s.z) == 0 else 0, 0.0,
 				false, Color(-1.0, 0.0, 0.0), 0, PI / 8.0)
-	_col.box_on("TowerShaft", c + Vector3(0.0, 7.0, 0.0), Vector3(11.0, 36.0, 11.0))
+	bodies.append(_col.box_on("TowerShaft", c + Vector3(0.0, 7.0, 0.0), Vector3(11.0, 36.0, 11.0)))
 	# Flared equipment floor, glazed cab (wider than the shaft), roof slab.
 	_solid.frustum(c + Vector3(0.0, 43.0, 0.0), 4.6, 9.2, 3.0, 8, stone, 7, 0.0, false, Color(-1.0, 0.0, 0.0), 0,
 			PI / 8.0)
 	_solid.frustum(c + Vector3(0.0, 46.0, 0.0), 9.6, 10.6, 5.5, 8, Color(0.5, 0.6, 0.65), 5, 0.0, false,
 			Color(-1.0, 0.0, 0.0), 0, PI / 8.0)
 	_solid.frustum(c + Vector3(0.0, 51.5, 0.0), 11.4, 11.4, 1.2, 8, _white, 0, 0.0, false, _white, 0, PI / 8.0)
-	_col.box_on("TowerCab", c + Vector3(0.0, 43.0, 0.0), Vector3(20.0, 9.0, 20.0))
+	bodies.append(_col.box_on("TowerCab", c + Vector3(0.0, 43.0, 0.0), Vector3(20.0, 9.0, 20.0)))
 	_solid.wall_box(c + Vector3(0.0, 52.7, 0.0), Vector3(6.0, 2.4, 6.0), 0.0, _grey, 0, 0.0, _roof, 0)
 	# Banded antenna mast, radar rotator and beacon.
 	for k: int in 6:
@@ -141,38 +155,78 @@ func _build_tower(c: Vector3) -> void:
 	_solid.wall_box(c + Vector3(0.0, 61.0, 0.0), Vector3(5.0, 0.3, 1.0), 0.3, _white, 0, 0.0, _white, 0)
 	_solid.wall_box(c + Vector3(0.0, 66.0, 0.0), Vector3(0.6, 0.6, 0.6), 0.0, _red, 0, 0.0, _red, 0)
 	_solid.wall_box(c + Vector3(7.0, 52.7, 7.0), Vector3(0.2, 3.0, 0.2), 0.0, _grey, 0, 0.0, _grey, 0)
+	_end_structure("Tower", [
+		_vol(c, Vector3(26.0, 7.0, 26.0), stone, WorldBoxes.STYLE_CONCRETE),
+		_vol(c + Vector3(0.0, 7.0, 0.0), Vector3(11.0, 36.0, 11.0), stone, WorldBoxes.STYLE_CONCRETE),
+		_vol(c + Vector3(0.0, 43.0, 0.0), Vector3(20.0, 9.0, 20.0), Color(0.5, 0.6, 0.65), WorldBoxes.STYLE_GLASS),
+	], bodies, AABB(c - Vector3(13.0, 0.0, 13.0), Vector3(26.0, 67.0, 26.0)), WorldDamage.CRUSH_CONCRETE, stone)
 
 
 func _build_terminal() -> void:
 	var x := 380.0
 	var zc := -860.0
 	var len_z := 440.0
-	_solid.wall_box(Vector3(x, 0.0, zc), Vector3(56.0, 14.0, len_z), 0.0, Color(0.78, 0.78, 0.76), 7, 0.0,
-			_roof, 3)
-	_col.box_on("Terminal", Vector3(x, 0.0, zc), Vector3(56.0, 14.0, len_z))
-	# Glazed atrium on the airside, with an overhanging canopy.
-	_solid.wall_box(Vector3(x - 33.0, 0.0, zc), Vector3(10.0, 11.0, len_z - 20.0), 0.0, Color(0.5, 0.6, 0.66),
-			1, 0.0, _roof, 3, 1, 0.0)
-	_solid.wall_box(Vector3(x - 36.0, 11.0, zc), Vector3(20.0, 1.0, len_z - 10.0), 0.0, _white, 0, 0.0,
-			Color(0.8, 0.8, 0.8), 0)
-	# Rooftop plant.
+	var wall_col := Color(0.78, 0.78, 0.76)
+	var glass := Color(0.5, 0.6, 0.66)
+	var plant_x: Array[float] = []
 	for i: int in 6:
-		_solid.wall_box(Vector3(x + _rng.randf_range(-12.0, 12.0), 14.0, zc - 190.0 + 76.0 * float(i)),
-				Vector3(10.0, 3.0, 14.0), 0.0, _grey, 3, 0.0, _grey, 3)
-	# Jet bridges at each stand.
+		plant_x.append(_rng.randf_range(-12.0, 12.0))
+	var seg := len_z / float(TERMINAL_SEGMENTS)
+	for n: int in TERMINAL_SEGMENTS:
+		_begin_structure()
+		var z0 := zc - len_z * 0.5 + seg * float(n)
+		var zs := z0 + seg * 0.5
+		_solid.wall_box(Vector3(x, 0.0, zs), Vector3(56.0, 14.0, seg), 0.0, wall_col, 7, 0.0, _roof, 3)
+		var bodies: Array = [_col.box_on("Terminal%d" % n, Vector3(x, 0.0, zs), Vector3(56.0, 14.0, seg))]
+		# Glazed atrium on the airside, with an overhanging canopy.
+		var a0 := maxf(z0, zc - (len_z - 20.0) * 0.5)
+		var a1 := minf(z0 + seg, zc + (len_z - 20.0) * 0.5)
+		_solid.wall_box(Vector3(x - 33.0, 0.0, (a0 + a1) * 0.5), Vector3(10.0, 11.0, a1 - a0), 0.0, glass,
+				1, 0.0, _roof, 3, 1, 0.0)
+		var k0 := maxf(z0, zc - (len_z - 10.0) * 0.5)
+		var k1 := minf(z0 + seg, zc + (len_z - 10.0) * 0.5)
+		_solid.wall_box(Vector3(x - 36.0, 11.0, (k0 + k1) * 0.5), Vector3(20.0, 1.0, k1 - k0), 0.0, _white, 0, 0.0,
+				Color(0.8, 0.8, 0.8), 0)
+		var vols: Array = [
+			_vol(Vector3(x, 0.0, zs), Vector3(56.0, 14.0, seg), wall_col, WorldBoxes.STYLE_CONCRETE),
+			_vol(Vector3(x - 33.0, 0.0, (a0 + a1) * 0.5), Vector3(10.0, 11.0, a1 - a0), glass, WorldBoxes.STYLE_GLASS),
+		]
+		# Rooftop plant.
+		for i: int in 6:
+			var pz := zc - 190.0 + 76.0 * float(i)
+			if pz < z0 or pz >= z0 + seg:
+				continue
+			var pc := Vector3(x + plant_x[i], 14.0, pz)
+			_solid.wall_box(pc, Vector3(10.0, 3.0, 14.0), 0.0, _grey, 3, 0.0, _grey, 3)
+			vols.append(_vol(pc, Vector3(10.0, 3.0, 14.0), _grey, WorldBoxes.STYLE_METAL))
+		_end_structure("Terminal%d" % n, vols, bodies,
+				AABB(Vector3(x - 46.0, 0.0, z0), Vector3(74.0, 17.0, seg)), WorldDamage.CRUSH_GLASS, wall_col)
+	# Jet bridges at each stand: tunnel, rotunda, cab and its leg.
 	for i: int in 5:
+		_begin_structure()
 		var z := -690.0 - 80.0 * float(i)
-		_solid.wall_box(Vector3(x - 52.0, 4.2, z), Vector3(30.0, 3.0, 3.2), 0.0, Color(0.85, 0.86, 0.88), 0,
+		var bridge := Color(0.85, 0.86, 0.88)
+		_solid.wall_box(Vector3(x - 52.0, 4.2, z), Vector3(30.0, 3.0, 3.2), 0.0, bridge, 0,
 				0.0, Color(0.7, 0.7, 0.72), 0)
 		_solid.frustum(Vector3(x - 38.0, 0.0, z), 3.2, 3.2, 8.0, 10, Color(0.8, 0.8, 0.82), 0, 0.0, true,
 				Color(0.7, 0.7, 0.72))
 		_solid.wall_box(Vector3(x - 69.0, 3.6, z), Vector3(4.2, 3.6, 4.2), 0.0, Color(0.8, 0.8, 0.82), 0, 0.0,
 				_grey, 0)
 		_solid.wall_box(Vector3(x - 69.0, 0.0, z), Vector3(0.9, 3.6, 0.9), 0.0, _grey, 0, 0.0, _grey, 0)
+		var bodies: Array = [
+			_col.box_on("JetBridge%d" % i, Vector3(x - 54.0, 3.6, z), Vector3(34.0, 3.6, 4.2)),
+			_col.box_on("JetBridgeRotunda%d" % i, Vector3(x - 38.0, 0.0, z), Vector3(6.4, 8.0, 6.4)),
+		]
+		_end_structure("JetBridge%d" % i, [
+			_vol(Vector3(x - 38.0, 0.0, z), Vector3(6.4, 8.0, 6.4), Color(0.8, 0.8, 0.82), WorldBoxes.STYLE_METAL),
+			_vol(Vector3(x - 52.0, 4.2, z), Vector3(30.0, 3.0, 3.2), bridge, WorldBoxes.STYLE_METAL),
+			_vol(Vector3(x - 69.0, 3.6, z), Vector3(4.2, 3.6, 4.2), Color(0.8, 0.8, 0.82), WorldBoxes.STYLE_METAL),
+		], bodies, AABB(Vector3(x - 71.1, 0.0, z - 3.2), Vector3(37.1, 8.0, 6.4)), WorldDamage.CRUSH_SHED, bridge)
 
 
 func _build_hangars() -> void:
 	for i: int in 5:
+		_begin_structure()
 		var z := -1290.0 - 90.0 * float(i)
 		var c := Vector3(260.0, 0.0, z)
 		var wall_col := Color(0.62, 0.64, 0.66) if i % 2 == 0 else Color(0.7, 0.68, 0.62)
@@ -190,7 +244,11 @@ func _build_hangars() -> void:
 			_solid.gable(c + Vector3(0.0, wh, 0.0), hx + 0.5, hz + 0.5, 7.0, roof_col, 3)
 		else:
 			_solid.vault(c + Vector3(0.0, wh, 0.0), hx + 0.5, hz + 0.5, 8.0, 8, roof_col, 3)
-		_col.box_on("Hangar%d" % i, c, Vector3(60.0, 18.0, 78.0))
+		var body := _col.box_on("Hangar%d" % i, c, Vector3(60.0, 18.0, 78.0))
+		_end_structure("Hangar%d" % i, [
+			_vol(c, Vector3(60.0, wh, 78.0), wall_col, WorldBoxes.STYLE_WAREHOUSE),
+			_vol(c + Vector3(0.0, wh, 0.0), Vector3(61.0, 7.5, 79.0), roof_col, WorldBoxes.STYLE_METAL),
+		], [body], AABB(c - Vector3(30.5, 0.0, 39.5), Vector3(61.0, 19.0, 79.0)), WorldDamage.CRUSH_SHED, wall_col)
 
 
 func _build_fuel_farm() -> void:
@@ -209,9 +267,41 @@ func _build_fuel_farm() -> void:
 
 
 func _build_radar(c: Vector3) -> void:
+	_begin_structure()
 	_solid.wall_box(c, Vector3(9.0, 12.0, 9.0), 0.0, Color(0.8, 0.8, 0.78), 7, 0.0, _roof, 0)
 	_solid.dome(c + Vector3(0.0, 12.0, 0.0), 6.5, Color(0.95, 0.95, 0.95), 14, 6)
-	_col.box_on("RadarHouse", c, Vector3(10.0, 19.0, 10.0))
+	var body := _col.box_on("RadarHouse", c, Vector3(10.0, 19.0, 10.0))
+	_end_structure("Radar", [
+		_vol(c, Vector3(9.0, 12.0, 9.0), Color(0.8, 0.8, 0.78), WorldBoxes.STYLE_CONCRETE),
+		_vol(c + Vector3(0.0, 12.0, 0.0), Vector3(11.0, 6.5, 11.0), Color(0.95, 0.95, 0.95), WorldBoxes.STYLE_METAL),
+	], [body], AABB(c - Vector3(6.5, 0.0, 6.5), Vector3(13.0, 19.0, 13.0)), WorldDamage.CRUSH_CONCRETE,
+			Color(0.8, 0.8, 0.78))
+
+
+## Builds the next solids into a structure's own mesh.
+func _begin_structure() -> void:
+	_main_solid = _solid
+	_solid = WorldMeshBuilder.new()
+
+
+## Puts the structure built since _begin_structure() into the scene and
+## registers it with WorldDamage (`volumes` from _vol).
+func _end_structure(node_name: String, volumes: Array, bodies: Array, bounds: AABB, pressure: float,
+		color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = _solid.build()
+	mi.material_override = _solid_mat
+	_parent.add_child(mi)
+	_solid = _main_solid
+	if _damage != null:
+		_damage.add_structure([mi], volumes, bodies, bounds, pressure, color)
+
+
+## A box standing on `base` as a rubble volume (see WorldDamage.add_structure).
+func _vol(base: Vector3, size: Vector3, color: Color, style: int) -> Array:
+	return [Transform3D(Basis.from_scale(size), base + Vector3(0.0, size.y * 0.5, 0.0)), color,
+			Color(float(style), _rng.randf(), 0.0, 0.0)]
 
 
 # ---------------------------------------------------------------- vehicles
@@ -297,12 +387,10 @@ func _commit(parent: Node3D) -> void:
 	paved.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(paved)
 
-	var solid_mat := ShaderMaterial.new()
-	solid_mat.shader = load("res://shaders/world_solid.gdshader") as Shader
 	var solid := MeshInstance3D.new()
 	solid.name = "AirportSolids"
 	solid.mesh = _solid.build()
-	solid.material_override = solid_mat
+	solid.material_override = _solid_mat
 	parent.add_child(solid)
 
 	var lmesh := BoxMesh.new()

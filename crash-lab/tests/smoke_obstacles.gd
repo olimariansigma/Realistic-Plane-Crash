@@ -15,8 +15,16 @@ extends SceneTree
 ##     stop the aircraft in clearly less distance than the concrete, and
 ##     the grass slide must plough a furrow.
 ##  7. A 0.5 GJ impact on grass digs a crater the ground collider follows.
+##  8. A 90 m/s hit into a section of the airport terminal: breached and
+##     brought down in rubble, like a city building.
+##  9. A wreck set down on the terminal roof: the roof gives way under its
+##     weight and the section comes down with it.
 
-const SCENARIOS := 7
+const SCENARIOS := 9
+## The terminal's south section (no jet bridge in front of it) and one
+## further north to drop onto.
+const TERMINAL_HIT := Vector3(380.0, 7.0, -1052.0)
+const TERMINAL_ROOF := Vector3(380.0, 14.0, -887.0)
 ## Open grass, away from everything the other scenarios touch.
 const CRATER_SPOT := Vector3(600.0, 0.0, -1500.0)
 
@@ -35,6 +43,7 @@ var _trees_before := 0
 var _slides: Array[float] = []
 var _recorder: CrashRecorder
 var _collapse_note := ""
+var _rubble_before := 0
 
 
 func _physics_process(dt: float) -> bool:
@@ -147,6 +156,26 @@ func _physics_process(dt: float) -> bool:
 					return _fail("a 0.5 GJ impact dug to %.1f m, collider at %s" % [floor_y,
 							"nothing" if hit.is_empty() else "%.1f m" % (hit["position"] as Vector3).y])
 				_summary.append("furrow %.0f m, crater %.1f m deep" % [terrain.trench_metres, -floor_y])
+				_begin(7)
+		7:
+			if _t > 6.0:
+				if damage.building_state(_target) != 2:
+					return _fail("a 90 m/s hit left the terminal standing (state %d)" % damage.building_state(_target))
+				var blocks := damage.rubble.spawned_total - _rubble_before
+				if blocks < 20:
+					return _fail("the terminal came down in only %d rubble blocks" % blocks)
+				_summary.append("terminal hit: collapsed, %d blocks, %d joints" % [blocks, broken])
+				_begin(8)
+		8:
+			if _t > 4.0:
+				if damage.building_state(_target) != 2:
+					return _fail("a wreck lying on the terminal roof left it standing (state %d)" % damage.building_state(_target))
+				var low := INF
+				for part: AircraftPart in _aircraft.parts:
+					low = minf(low, part.xf.origin.y)
+				if low > TERMINAL_ROOF.y - 4.0:
+					return _fail("the wreck is still up at %.1f m after the terminal roof gave way" % low)
+				_summary.append("terminal roof: caved in, wreck down to %.1f m" % low)
 				print("SMOKE PASS: %s | %s" % [_def.display_name, " | ".join(_summary)])
 				quit(0)
 				return true
@@ -192,6 +221,17 @@ func _begin(index: int) -> void:
 			var west := Basis(Vector3.UP, PI * 0.5)
 			xf = Transform3D(west, Vector3(tank.x + 90.0, _def.ground_clearance + 1.0, tank.z))
 			vel = west * Vector3(0.0, 0.0, -40.0)
+		7:
+			_target = _building_at(TERMINAL_HIT)
+			xf = Transform3D(east, Vector3(TERMINAL_HIT.x - 200.0, TERMINAL_HIT.y, TERMINAL_HIT.z))
+			vel = east * Vector3(0.0, 0.0, -90.0)
+			throttle = 0.5
+			_rubble_before = damage.rubble.spawned_total
+		8:
+			# Nose north along the section, a little above its roof.
+			_target = _building_at(TERMINAL_ROOF)
+			xf = Transform3D(Basis.IDENTITY, TERMINAL_ROOF + Vector3(0.0, _def.ground_clearance + 1.5, 0.0))
+			vel = Vector3(0.0, 0.0, -2.0)
 		4, 5:
 			var x := 220.0 if index == 4 else 0.0
 			xf = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(3.0)),
@@ -232,6 +272,16 @@ func _pick_building(lo: float, hi: float, low: bool, run_in: float) -> int:
 				break
 		if clear:
 			return id
+	return -1
+
+
+## The standing building whose bounds hold `p`.
+func _building_at(p: Vector3) -> int:
+	var damage := _world.damage
+	for id: int in damage.building_count():
+		if damage.building_state(id) == 0 and damage.building_bounds(id).has_point(p):
+			return id
+	_fail("no building at %s" % p)
 	return -1
 
 

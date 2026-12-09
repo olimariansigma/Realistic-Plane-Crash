@@ -53,6 +53,11 @@ const CRUSH_SHARE := 0.3
 const RUBBLE_BLOCKS := 56
 ## Blocks are no smaller than this (m).
 const RUBBLE_MIN_BLOCK := 2.0
+## Falling blocks are floor slabs this share of their storey band thick: a
+## building is mostly air, and its floors pancake into a pile about a third
+## of its height. Full-height blocks stacked an 11 m pile on a 14 m
+## terminal and left the wreck sitting on top of it.
+const SLAB_SHARE := 0.4
 const TREE_ENERGY := 4.0e4
 const TREE_SPEED := 6.0
 const TREE_FALL_TIME := 1.6
@@ -67,6 +72,12 @@ static var current: WorldDamage
 # Buildings.
 var _b_aabb: Array[AABB] = []
 var _b_boxes: Array[PackedInt32Array] = []
+## Buildings drawn as their own meshes (the airport): the nodes hidden when
+## they come down, and their volumes [Transform3D of a unit box, colour,
+## building-shader custom data] cut into rubble. Empty for city buildings,
+## whose volumes are their MultiMesh boxes.
+var _b_nodes: Array = []
+var _b_vols: Array = []
 var _b_bodies: Array = []
 var _b_pressure: PackedFloat32Array = PackedFloat32Array()
 var _b_color: PackedColorArray = PackedColorArray()
@@ -116,6 +127,21 @@ var _seen: Dictionary = {}
 ## Share of the crushing resistance on a part directly behind another one
 ## in the same building (it follows through the hole, ploughing debris).
 const SHADOWED := 0.2
+## Falling through floors: share of the crush pressure, and the sink rate
+## below which nothing holds the wreck up.
+const ROOF_SHARE := 0.5
+const ROOF_SPEED := 4.0
+## A roof gives way under a wreck lying on it once the weight per square
+## metre of contact passes this share of the building's crush pressure
+## (concrete ~1.1 t/m^2, glass ~460 kg/m^2, sheds ~180 kg/m^2: several
+## times their design load). Contact is a quarter of the hull boxes' plan
+## overlap: a fuselage bears on a strip of its belly, not its whole width.
+const ROOF_LOAD_SHARE := 0.03
+const ROOF_CONTACT := 0.25
+## Weight (N) and contact area (m^2) on each standing roof this tick.
+var _roof_weight: Dictionary = {}
+var _roof_area: Dictionary = {}
+var _roof_part: Dictionary = {}
 
 
 func _enter_tree() -> void:
@@ -135,6 +161,8 @@ func add_building(boxes: PackedInt32Array, bodies: Array, bounds: AABB, pressure
 	var id := _b_aabb.size()
 	_b_aabb.append(bounds)
 	_b_boxes.append(boxes)
+	_b_nodes.append([])
+	_b_vols.append([])
 	_b_bodies.append(bodies)
 	_b_pressure.append(pressure)
 	_b_color.append(color)
@@ -142,6 +170,16 @@ func add_building(boxes: PackedInt32Array, bodies: Array, bounds: AABB, pressure
 	_b_absorbed.append(0.0)
 	_b_top = maxf(_b_top, bounds.end.y)
 	_grid_insert(_b_grid, bounds, BUILDING_CELL, id)
+
+
+## A structure with its own meshes (`nodes`, hidden when it collapses) and
+## `volumes` ([Transform3D of a unit box, colour, building-shader custom
+## data (style, seed, 0, 0)]) to cut into rubble; the volume listed first is
+## the one the rubble heap spreads over.
+func add_structure(nodes: Array, volumes: Array, bodies: Array, bounds: AABB, pressure: float, color: Color) -> void:
+	add_building(PackedInt32Array(), bodies, bounds, pressure, color)
+	_b_nodes[_b_nodes.size() - 1] = nodes
+	_b_vols[_b_vols.size() - 1] = volumes
 
 
 ## Adds box `index` to the building registered last (a mast on its roof).
@@ -222,6 +260,9 @@ func tank_bounds(i: int) -> AABB:
 ## has read last tick's forces and before this tick's are applied.
 func interact(aircraft: Aircraft, dt: float) -> void:
 	_inside.clear()
+	_roof_weight.clear()
+	_roof_area.clear()
+	_roof_part.clear()
 	for part: AircraftPart in aircraft.parts:
 		if part.sleeping:
 			continue
@@ -239,6 +280,12 @@ func interact(aircraft: Aircraft, dt: float) -> void:
 			_hit_buildings(part, v, dt)
 	for id: int in _inside:
 		_crush_all(aircraft, id, _inside[id], dt)
+	for id: int in _roof_weight:
+		var area := maxf(_roof_area[id], 1.0)
+		if _b_state[id] == 0 and _roof_weight[id] / area > _b_pressure[id] * ROOF_LOAD_SHARE:
+			# The roof caves in and takes the building with it.
+			_breach(id, _roof_part[id], Vector3.DOWN)
+			_collapse(id, aircraft)
 
 
 ## The part's oriented hull box as a world-axis box.
@@ -274,7 +321,10 @@ func _hit_buildings(part: AircraftPart, v: Vector3, dt: float) -> void:
 				_seen[id] = true
 				var bounds := _b_aabb[id]
 				if _b_state[id] == 0:
-					if speed < BREACH_SPEED or not ahead.intersects(bounds):
+					if speed < BREACH_SPEED:
+						_on_roof(id, part, bounds)
+						continue
+					if not ahead.intersects(bounds):
 						continue
 					_breach(id, part, v)
 				if not _part_box.intersects(bounds):
@@ -282,6 +332,21 @@ func _hit_buildings(part: AircraftPart, v: Vector3, dt: float) -> void:
 				if not _inside.has(id):
 					_inside[id] = []
 				(_inside[id] as Array).append([part, _part_box])
+
+
+## Adds a part lying on standing building `id`'s roof to its roof load.
+func _on_roof(id: int, part: AircraftPart, bounds: AABB) -> void:
+	var bottom := _part_box.position.y
+	# Anywhere in the upper half: pitched roofs, roof plant and canopies.
+	if bottom < bounds.position.y + bounds.size.y * 0.5 or bottom > bounds.end.y + 0.8:
+		return
+	var w := minf(_part_box.end.x, bounds.end.x) - maxf(_part_box.position.x, bounds.position.x)
+	var d := minf(_part_box.end.z, bounds.end.z) - maxf(_part_box.position.z, bounds.position.z)
+	if w <= 0.0 or d <= 0.0:
+		return
+	_roof_weight[id] = float(_roof_weight.get(id, 0.0)) + part.mass * 9.81
+	_roof_area[id] = float(_roof_area.get(id, 0.0)) + w * d * ROOF_CONTACT
+	_roof_part[id] = part
 
 
 func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
@@ -307,6 +372,21 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 	for i: int in n:
 		var part: AircraftPart = entries[i][0]
 		var box: AABB = entries[i][1]
+		# Falling in through the roof: the floors it breaks slow it, at
+		# ROOF_SHARE of the crushing pressure over its plan area, but only
+		# while it drops faster than ROOF_SPEED (see below why never slower).
+		var vy := part.lin_vel.y
+		if vy < -ROOF_SPEED:
+			var roof := box.intersection(bounds)
+			var roof_share := roof.get_volume() / maxf(box.get_volume(), 1.0e-3)
+			if roof_share > 0.0:
+				var fv := _b_pressure[id] * ROOF_SHARE * _frontal_area(part, Vector3.DOWN) * clampf(roof_share * 3.0, 0.0, 1.0)
+				fv = minf(fv, 0.5 * part.mass * -vy / dt)
+				var at_v := roof.get_center()
+				part.push_force(Vector3.UP * fv, at_v)
+				var ev := fv * -vy * dt
+				_b_absorbed[id] += ev
+				aircraft.obstacle_hit(part, at_v, Vector3.UP * fv * dt, ev, -vy)
 		# Only horizontal motion is resisted: the floors in the aircraft's path
 		# are smashed, so the wreck drops through them once it stops. Resisted
 		# in all directions, a stopped wreck sank at 0.5 m/s, read as at rest
@@ -366,7 +446,7 @@ func _frontal_area(part: AircraftPart, dir: Vector3) -> float:
 func _collapse(id: int, aircraft: Aircraft) -> void:
 	_b_state[id] = 2
 	buildings_collapsed += 1
-	if rubble != null and _boxes != null:
+	if rubble != null and (_boxes != null or not (_b_nodes[id] as Array).is_empty()):
 		_hide_building(false, id)
 		if record.is_valid():
 			record.call(_hide_building.bind(id))
@@ -391,20 +471,19 @@ func _break_up(id: int, aircraft: Aircraft) -> void:
 	if aircraft != null:
 		for part: AircraftPart in aircraft.parts:
 			parts.append(_world_aabb(part).grow(0.5))
+	var vols := _volumes(id)
 	var volume := 0.0
-	for k: int in _b_boxes[id]:
-		var xf0: Transform3D = _box_saved[k][0]
-		volume += xf0.basis.x.length() * xf0.basis.y.length() * xf0.basis.z.length()
+	for v: Array in vols:
+		var xfv: Transform3D = v[0]
+		volume += xfv.basis.x.length() * xfv.basis.y.length() * xfv.basis.z.length()
 	var budget := mini(RUBBLE_BLOCKS, rubble.limit / 2)
 	var block := maxf(RUBBLE_MIN_BLOCK, pow(volume / float(maxi(budget, 1)), 1.0 / 3.0))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = id * 7919 + 13
-	var boxes := _b_boxes[id]
-	for n: int in boxes.size():
-		var k := boxes[n]
-		var xf0: Transform3D = _box_saved[k][0]
-		var col: Color = _box_saved[k][1]
-		var custom := _box_src.custom_of(k)
+	for n: int in vols.size():
+		var xf0: Transform3D = vols[n][0]
+		var col: Color = vols[n][1]
+		var custom: Color = vols[n][2]
 		var basis := xf0.basis.orthonormalized()
 		var size := Vector3(xf0.basis.x.length(), xf0.basis.y.length(), xf0.basis.z.length())
 		var dusty := col.lerp(Color(0.42, 0.4, 0.37), 0.35)
@@ -440,13 +519,25 @@ func _break_up(id: int, aircraft: Aircraft) -> void:
 				for c: int in nz:
 					var local := Vector3((float(a) + 0.5) * cx - size.x * 0.5, 0.0, (float(c) + 0.5) * cz - size.z * 0.5)
 					var at := basis * local + Vector3(xf0.origin.x, lo + (float(b) + 0.5) * cy, xf0.origin.z)
-					var bsize := Vector3(cx, cy, cz) * 0.97
+					var bsize := Vector3(cx * 0.97, maxf(cy * SLAB_SHARE, 0.5), cz * 0.97)
 					if not _clear_of(parts, basis, bsize, at):
 						continue
 					var vel := Vector3(rng.randf_range(-0.6, 0.6), -1.5 - 0.1 * float(b), rng.randf_range(-0.6, 0.6))
 					var spin := Vector3(rng.randf_range(-0.2, 0.2), rng.randf_range(-0.1, 0.1), rng.randf_range(-0.2, 0.2))
 					if rubble.spawn(Transform3D(basis, at), bsize, vel, spin, col, custom) < 0:
 						return
+
+
+## Building `id`'s volumes to cut into rubble: [unit-box transform, colour,
+## custom data] (its MultiMesh boxes as built, or its registered volumes).
+func _volumes(id: int) -> Array:
+	if not (_b_vols[id] as Array).is_empty():
+		return _b_vols[id]
+	var out: Array = []
+	for k: int in _b_boxes[id]:
+		_save_box(k)
+		out.append([_box_saved[k][0], _box_saved[k][1], _box_src.custom_of(k)])
+	return out
 
 
 ## True if a box of `size` at `at` turned by `basis` overlaps none of `boxes`.
@@ -465,6 +556,8 @@ static func _clear_of(boxes: Array[AABB], basis: Basis, size: Vector3, at: Vecto
 
 ## Takes building `id` off the map (its rubble blocks stand in for it).
 func _hide_building(_instant: bool, id: int) -> void:
+	for node: Variant in _b_nodes[id]:
+		(node as Node3D).visible = false
 	for k: int in _b_boxes[id]:
 		_save_box(k)
 		var xf0: Transform3D = _box_saved[k][0]
@@ -473,6 +566,8 @@ func _hide_building(_instant: bool, id: int) -> void:
 
 ## Call arguments come before bound ones: `instant` (from the recorder) first.
 func _show_collapse(instant: bool, id: int) -> void:
+	for node: Variant in _b_nodes[id]:
+		(node as Node3D).visible = false
 	for k: int in _b_boxes[id]:
 		_save_box(k)
 	if instant:
@@ -635,3 +730,6 @@ func reset_visuals() -> void:
 	for id: int in _t_mm.size():
 		if _t_down[id] == 1:
 			_t_mm[id].set_instance_transform(_t_index[id], _t_xf[id])
+	for nodes: Variant in _b_nodes:
+		for node: Variant in nodes:
+			(node as Node3D).visible = true

@@ -24,7 +24,7 @@ func _process(delta: float) -> bool:
 		var game := GameState.instance()
 		game.selected_id = args[0] if args.size() > 0 else "abius_a320"
 		var mode: String = args[1] if args.size() > 1 else "runway"
-		game.start_mode = GameState.StartMode.AIRBORNE if mode in ["air", "dive", "crater", "city", "forest"] else (
+		game.start_mode = GameState.StartMode.AIRBORNE if mode in ["air", "dive", "crater", "city", "forest", "terminal"] else (
 				GameState.StartMode.APPROACH if mode == "approach" else (
 				GameState.StartMode.DITCHING if mode == "lake" else GameState.StartMode.RUNWAY))
 		_seconds = float(args[2]) if args.size() > 2 else 1.0
@@ -72,6 +72,18 @@ func _process(delta: float) -> bool:
 					cam.current = true
 					_dig_cam = cam
 				break
+		if mode == "terminal":
+			# A shallow descent from the west onto the terminal's roof,
+			# watched from a fixed camera south-west of it.
+			var basis := Basis(Vector3.UP, -PI * 0.5) * Basis(Vector3.RIGHT, deg_to_rad(-4.0))
+			_scene.aircraft.teleport(Transform3D(basis, Vector3(170.0, 31.0, -880.0)), Vector3(75.0, -8.0, 0.0))
+			_scene.aircraft.controls.throttle = 0.3
+			var cam := Camera3D.new()
+			_scene.add_child(cam)
+			cam.global_position = Vector3(285.0, 32.0, -800.0)
+			cam.look_at(Vector3(375.0, 5.0, -885.0))
+			cam.current = true
+			_dig_cam = cam
 		if mode == "forest":
 			var basis := Basis(Vector3.UP, -PI * 0.5)
 			var at := Vector3(-1320.0, _scene.def.ground_clearance + 8.0, -800.0)
