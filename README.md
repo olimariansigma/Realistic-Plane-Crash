@@ -8,4 +8,4 @@ To install the launcher (once; it updates the game by itself after that):
 - Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
   (unsigned: "More info", then "Run anyway")
 
-Latest: v0.1.2-b44. Crash physics overhaul: flying debris tumbles and flutters, fuel fireballs, burning fuel pools and trails, grass ploughing with furrows, craters and scorch marks, deeper dents, and a destructible world: buildings collapse, trees fall, fuel tanks explode.
+Latest: v0.1.2-b46. The ground and buildings now get destroyed for real. Impacts dig craters the wreck falls into, sliding wrecks plough furrows, and buildings hit hard enough collapse into physical rubble blocks that fall, land on the wreck and shatter into broken concrete. All of it shows in the replay.

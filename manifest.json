@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 44,
-	"tag": "v0.1.2-b44",
+	"build": 46,
+	"tag": "v0.1.2-b46",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Crash physics overhaul: flying debris tumbles and flutters, fuel fireballs, burning fuel pools and trails, grass ploughing with furrows, craters and scorch marks, deeper dents, and a destructible world: buildings collapse, trees fall, fuel tanks explode.",
+	"notes": "The ground and buildings now get destroyed for real. Impacts dig craters the wreck falls into, sliding wrecks plough furrows, and buildings hit hard enough collapse into physical rubble blocks that fall, land on the wreck and shatter into broken concrete. All of it shows in the replay.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b44.pck",
-			"size": 3731312,
-			"sha256": "6b9adfe36977bf8a462cd7acba5f57ac2218bbf9993c04fc1a04d9870ce0229d"
+			"file": "crash-lab-android-b46.pck",
+			"size": 3773152,
+			"sha256": "f7889ea9052f466d0abdb7be488098c4c404a0fce49f73c204beec33536d97ba"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b44.pck",
-			"size": 3731312,
-			"sha256": "8e0fb8cb3c27d9e42f1d113f8a2eaae0d4040f29fbf7299339b8bd6e03ac24b5"
+			"file": "crash-lab-windows-b46.pck",
+			"size": 3773152,
+			"sha256": "736bf7b3299ac2e1101fd59526f0601d53dd8eb6e66f6f88006e554c6ecadf27"
 		}
 	},
 	"launcher_files": {
