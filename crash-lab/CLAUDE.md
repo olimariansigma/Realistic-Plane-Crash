@@ -583,8 +583,11 @@ built is marked *(planned)*.
   plane facing the camera is drawn. Every ground and building shader darkens
   where a cloud stands between it and the sun (`cloud_shade`, shader globals
   `cloud_map`, `cloud_params`, `cloud_sun`). The wind preset sets the cover
-  (calm 20 % .. storm 95 %), the drift, the haze and the light
-  (`World.set_weather`).
+  (calm 20 % .. storm 95 %), the drift and the light
+  (`World.set_weather`). No fog or distance haze: the player asked for it
+  off (`fog_enabled = false`). Fire, smoke, dust, spray and fireball
+  sprites fade out within 6-30 m of the camera (`FxPool.FADE_NEAR/FAR`):
+  with the camera inside a fireball the screen turned into an orange fog.
 - **Desktop** (`OS.has_feature("pc")`). Forward+ instead of Mobile (the
   `.mobile` override keeps phones on Mobile), SSAO at high quality, MSAA 2x /
   4x at medium / high on all platforms, render heights 720 / 1080 / 1440 with

@@ -128,7 +128,8 @@ func apply_quality(quality: int) -> void:
 	sun.shadow_blur = 1.2
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.0
-	environment.fog_enabled = true
+	# No fog: the player asked for a clear view (distance haze off too).
+	environment.fog_enabled = false
 	# Glow is a full-screen multi-pass effect: high quality only.
 	environment.glow_enabled = quality >= 2
 	# Ambient occlusion grounds the aircraft, buildings and trees, but the
@@ -209,7 +210,7 @@ func _build_sky() -> void:
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
 	environment.tonemap_exposure = 1.05
-	environment.fog_enabled = true
+	environment.fog_enabled = false
 	environment.fog_light_color = Color(0.68, 0.76, 0.86)
 	environment.fog_density = 0.00006
 	environment.fog_aerial_perspective = 0.6

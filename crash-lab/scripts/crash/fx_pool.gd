@@ -5,6 +5,10 @@ extends Node3D
 ## during a crash.
 
 const DUST_COUNT := 6
+## Smoke, dust and fire sprites are invisible nearer the camera than
+## FADE_NEAR and fully drawn beyond FADE_FAR (m).
+const FADE_NEAR := 6.0
+const FADE_FAR := 30.0
 ## One-shot water plumes (slams, parts hitting the lake).
 const SPLASH_COUNT := 4
 ## Simultaneous metal-on-ground scrapes with sparks (concrete) or a spray of
@@ -409,6 +413,12 @@ func _billboard(additive: bool) -> StandardMaterial3D:
 	mat.albedo_texture = _blob
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.disable_receive_shadows = true
+	# Puffs fade out as the camera gets close: with the camera inside a
+	# fireball or a collapse dust cloud, sprites right in front of the lens
+	# turned the whole screen into an orange or brown fog.
+	mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	mat.distance_fade_min_distance = FADE_NEAR
+	mat.distance_fade_max_distance = FADE_FAR
 	return mat
 
 
