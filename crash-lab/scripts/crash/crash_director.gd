@@ -102,6 +102,7 @@ func setup(target: Aircraft, quality: int, max_debris: int) -> void:
 	if damage != null:
 		damage.building_breached.connect(_on_building_breached)
 		damage.building_collapsed.connect(_on_building_collapsed)
+		damage.support_lost.connect(_on_support_lost)
 		damage.tree_felled.connect(_on_tree_felled)
 		damage.tank_ruptured.connect(_on_tank_ruptured)
 		if damage.rubble != null:
@@ -267,9 +268,19 @@ func _on_building_collapsed(center: Vector3, size: Vector3, color: Color) -> voi
 	debris.spawn_burst(center, Vector3.ZERO, 8.0, 6, color.darkened(0.2))
 
 
+## A building came down under loose pieces lying on it: they fall.
+func _on_support_lost(box: AABB) -> void:
+	chunks.wake_in(box)
+	debris.wake_in(box)
+
+
 ## A rubble block breaking up: a puff of dust (one at a time; a pancaking
-## tower breaks dozens of blocks a second).
+## tower breaks dozens of blocks a second). Pieces lying on it fall.
 func _on_rubble_shattered(pos: Vector3, size: float, color: Color) -> void:
+	var on := AABB(pos - Vector3.ONE * size * 0.5, Vector3.ONE * size)
+	on.size.y += 3.0
+	chunks.wake_in(on)
+	debris.wake_in(on)
 	var now := Time.get_ticks_msec()
 	if fx == null or now - _rubble_dust_ms < 120:
 		return

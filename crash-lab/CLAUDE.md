@@ -35,7 +35,7 @@ All commands run from `crash-lab/` (the Godot project root).
 | `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
 | `tools/publish_release.sh "<notes>"` | Exports packs and launcher, scans every file for keys, and pushes them to the `releases` branch of this public repo (manifest, packs named by build, installers under `launcher/`), then checks they download without a login. Commit first: the build number is the commit count. The user allowed pushes to `releases` for this. GitHub releases cannot be created from Claude's cloud sessions (HTTP 403). |
 | `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
-| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
+| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|terminal\|tower\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `tower` flies level into the control tower at cab height (`low` after the output: through the shaft), fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
 Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
@@ -77,6 +77,10 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
    roof, cave in under a wreck lying on them and come down in rubble.
    Every building and rooftop unit is solid; parked vehicles turn into
    loose bodies when hit. A "Custom altitude" start (hangar, 10-12000 m).
+   Collapses as they happen: the storeys below the hole stand as a broken
+   stump, wide buildings pancake, slender ones topple, the crushed part is
+   a low mound, falling floors break up on landing, and debris resting on
+   a building falls when it goes.
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
@@ -376,14 +380,19 @@ built is marked *(planned)*.
     through the smashed floors), parts directly behind another one in the
     same building get 0.2 of it, wings and tail surfaces count as plates
     (their hull box is several times thicker than the panel), and the building collapses after absorbing
-    1500 J per cubic metre (see Demolition below). Above 18 m/s
+    1500 J per cubic metre of its solid volume (see Demolition below).
+    Overlap, breach and crushing are tested against the building's own
+    boxes or volumes (`_solid_of`), not its bounds: a control tower's
+    bounds are its 26 m base all the way up, and a wing passing beside the
+    11 m shaft met concrete; an A380 at 85 m/s stopped dead at the cab.
+    Above 18 m/s
     the box collider is switched off (breached) and the aircraft goes in;
     slower it is a wall. A breach blows `BREACH_CHUNKS` (8) loose rubble
     pieces out around the part, so it shows long before a big building
     comes down. A part inside two adjoining buildings at once (a seam
     between terminal sections) has its crush split between them
-    (`_part_share`), not met twice. A collapsed building only resists at
-    the height of its heap (its floors are falling bodies by then), and no
+    (`_part_share`), not met twice. A collapsed building only resists as
+    its stump and mound (its floors are falling bodies by then), and no
     rubble is spawned where a part will be in the next 0.4 s
     (`SWEEP_TIME`): both used to stop an A320 at 90 m/s dead in a glass
     atrium. Vehicles (`add_vehicle`, every WorldBoxes instance of style
@@ -421,23 +430,52 @@ built is marked *(planned)*.
     ~1500 m of furrow); a 0.5 GJ vertical hit digs a 3 m deep crater.
   - Demolition (`RubblePool`, 64 / 112 / 160 bodies by quality, one
     MultiMesh drawn with the building shader). A collapsing building
-    (`WorldDamage._break_up`) is swapped for blocks (at most 56, at least
-    2 m): the bottom 14 % of its height is a heap of frozen blocks, the
-    storeys up to 30 % are crushed to dust, everything above falls onto the
-    heap as floor slabs 40 % of their storey band thick (`SLAB_SHARE`: a
-    building is mostly air; full-height blocks piled 11 m of rubble on a
-    14 m terminal and the wreck sat on top). A block whose velocity changes by more than 7 m/s in a tick (it
-    hit the heap, the ground, another block or the wreck) splits into up to
-    eight halves (rubble style 6: broken concrete); small pieces hit above
-    18 m/s are pulverised. Blocks are 250 kg/m^3, on the world layer and
-    see the airframe, so falling floors land on the wreck through contact
-    loads (not counted as ground: only static bodies are). Blocks still for
-    1 s freeze in place (still solid); a settled block is reused only when
-    nothing is free and leaves a drawn copy behind. No block spawns where
-    an aircraft part is. Measured: a 52 m building hit by an A320 at
-    140 m/s comes down in ~200 blocks, ~80 shatters; a terminal section
-    hit at 90 m/s in ~130 blocks; an A320 set down on the terminal roof
-    caves it in and ends up 2.6 m above the apron.
+    (`WorldDamage._break_up`) comes apart where it was hit. The breach
+    stores the hit point, velocity and the bottom of the part that went in.
+    The storeys below that (hit from the side, at least 2.5 m) stand as a
+    stump: columns about 5 m wide with ragged tops and the facade look,
+    none where a part is or is heading (each sideways-moving part's path on
+    through the building is kept clear, columns are cut off below it), so
+    the aircraft ploughs a tunnel instead of meeting a wall. A roof caving
+    in leaves no stump. Above the stump a wide building pancakes: the lowest
+    30 % of what comes down is crushed, the rest falls as blocks (at most
+    56, at least 2 m, floor slabs 40 % of their band thick, `SLAB_SHARE`)
+    carried a little the way the hit went. A slender one (taller than 1.8x
+    its narrowest side: the control tower) topples about the far edge of
+    its stump the way it was hit, in a few big pieces (shaft drums, the
+    cab whole) given the rigid-body velocity of the turn, which break up
+    where they land. The crushed storeys are a low mound (peak 8 % of the
+    height that came down, 4 % for slender ones, at most 6 m, spread 1.2x
+    the footprint, up to 90 tilted pieces in layers) lying on the stump
+    where there is one. Stump and mound are drawn pieces
+    (`RubblePool.leave`, 2048 of them, recorded) with one static collider
+    per collapse (`Heap<id>`, a StaticBody3D of boxes). Before this a
+    building was swapped at once for a 4 x 4 grid of cubes 14 % of its
+    height (9.4 m on the tower, taller than its base) with intact facade
+    slabs lying on top. A falling piece where a part is now is crushed;
+    one where a part will be within 0.4 s takes a momentum share of it and
+    goes on the debris layer, so the aircraft shoves it aside and is not
+    stopped by it (the crush pressure already charged it: as a rigid 150 t
+    block the tower cab stopped an A380). A block whose velocity changes by
+    more than 7 m/s in a tick (it hit the heap, the ground, another block
+    or the wreck) splits into up to eight halves (rubble style 6: broken
+    concrete); a piece of a collapsing building already at 3 m/s
+    (`FRAGILE_DV`, a fall under a metre), and only 55 % of its pieces stay
+    solid, the rest is dust; small pieces hit above 18 m/s are pulverised.
+    Blocks are 250 kg/m^3, on the world layer and see the airframe, so
+    falling floors land on the wreck through contact loads (not counted as
+    ground: only static bodies are). Blocks still for 1 s freeze in place
+    (still solid); a settled block is reused only when nothing is free and
+    leaves a drawn copy behind. When a building comes down or a block
+    breaks, settled chunks, shards and rubble over it are unfrozen
+    (`WorldDamage.support_lost`, `wake_in` on each pool) and fall: skin
+    panels used to hang in the air where a roof had been. Measured: an
+    A320 at 140 m/s into a 52 m concrete building stops 45 m in, ~290
+    blocks, ~150 shatters; a terminal section hit at 90 m/s ~240 blocks;
+    an A320 set down on the terminal roof caves it in and ends up on the
+    apron; an A380 at 85 m/s through the tower cab tears it off, leaves the
+    shaft standing and crashes beyond it; an A320 through the shaft at
+    18 m topples the top of the tower.
   - Replay of all of this: `CrashRecorder` stores visual changes as ACTION
     events (a Callable taking `instant: bool`); resets registered with
     `add_reset` clear scars, fires and world damage on rewind. Rubble bodies

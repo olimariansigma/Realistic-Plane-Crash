@@ -174,6 +174,25 @@ func _physics_process(dt: float) -> void:
 			_still[i] = 0.0
 
 
+## What held up the settled pieces in `box` is gone (a building came down,
+## a rubble block broke): they fall again instead of hanging in the air.
+func wake_in(box: AABB) -> void:
+	for i: int in capacity:
+		if _state[i] != State.SETTLED:
+			continue
+		var body := _bodies[i]
+		if not box.has_point(body.global_position):
+			continue
+		body.freeze = false
+		body.collision_layer = LAYER_DEBRIS
+		body.collision_mask = LAYER_WORLD | LAYER_DEBRIS | LAYER_SETTLED | (LAYER_AIRFRAME if _clear[i] == 1 else 0)
+		body.sleeping = false
+		_state[i] = State.FLYING
+		_still[i] = 0.0
+		flying_count += 1
+		set_physics_process(true)
+
+
 func _take_slot() -> int:
 	for n: int in capacity:
 		var i := (_next + n) % capacity

@@ -23,11 +23,21 @@ signal shattered(pos: Vector3, size: float, color: Color)
 
 const LAYER_WORLD := 1
 const LAYER_AIRFRAME := 2
+## Loose pieces' layer: a block on it is shoved by the airframe and does not
+## shove back (Jolt masks are one-way).
+const LAYER_DEBRIS := 4
 ## A building is mostly air: ~250 kg per cubic metre of its volume.
 const DENSITY := 250.0
 const MIN_MASS := 40.0
 const MAX_MASS := 150000.0
 const SHATTER_DV := 7.0
+## A piece of a collapsing building is already cracked through: it breaks
+## at this velocity change (a fall of under a metre), so floors and
+## facades land as broken concrete, not as intact slabs with windows.
+const FRAGILE_DV := 3.0
+## Share of a fragile block's pieces that stay solid when it breaks; the rest
+## is dust. Rubble is about a third of a building's volume, not all of it.
+const FRAGILE_KEEP := 0.55
 const CRUSH_DV := 18.0
 ## Blocks with no side over this (m) do not split any more.
 const MIN_SPLIT := 1.6
@@ -36,7 +46,7 @@ const REST_TIME := 1.0
 const GAP := 0.04
 ## world_building.gdshader style of a broken piece.
 const STYLE_RUBBLE := 6.0
-const LEFT_CAPACITY := 768
+const LEFT_CAPACITY := 2048
 const PARK := Vector3(0.0, -3000.0, 0.0)
 ## Ticks after a split before a piece can shatter again (the pieces settle
 ## their contacts with each other first).
@@ -64,6 +74,8 @@ var _custom: PackedColorArray
 var _prev_v: PackedVector3Array
 var _still: PackedFloat32Array
 var _born: PackedInt32Array
+var _fragile: PackedByteArray
+var _shoved: PackedByteArray
 var _mm: MultiMesh
 var _left: MultiMesh
 var _left_count: int = 0
@@ -84,6 +96,8 @@ func setup(count: int, mesh: Mesh, material: PhysicsMaterial) -> void:
 	_prev_v.resize(count)
 	_still.resize(count)
 	_born.resize(count)
+	_fragile.resize(count)
+	_shoved.resize(count)
 	for i: int in count:
 		var body := RigidBody3D.new()
 		body.name = "Rubble%d" % i
@@ -130,6 +144,11 @@ func _make_multimesh(node_name: String, mesh: Mesh, count: int) -> MultiMesh:
 	return mm
 
 
+## The rough material the blocks use (for colliders that stand in for them).
+func material() -> PhysicsMaterial:
+	return _material
+
+
 func body_count() -> int:
 	return _bodies.size()
 
@@ -157,12 +176,19 @@ func free_count() -> int:
 ## A block of `size` (m) at `xf` (rotation and centre), moving at `vel` and
 ## spinning at `spin`; `settled` puts it down frozen at once (a heap).
 ## `color` and `custom` are the building shader's instance data. Returns
-## the body slot or -1 when the pool is full.
+## the body slot or -1 when the pool is full. A `fragile` block (cut from a
+## collapsing building) breaks at FRAGILE_DV, and so do its pieces. A
+## `shoved` one was struck by the aircraft as the building came down: the
+## crush pressure has already charged the aircraft for it, so it is pushed
+## aside without pushing back (a 150 t rigid tower cab stopped an A380 dead;
+## the real one would have crumbled around it).
 func spawn(xf: Transform3D, size: Vector3, vel: Vector3, spin: Vector3, color: Color, custom: Color,
-		settled: bool = false) -> int:
+		settled: bool = false, fragile: bool = false, shoved: bool = false) -> int:
 	var i := _take_slot()
 	if i < 0:
 		return -1
+	_fragile[i] = 1 if fragile else 0
+	_shoved[i] = 1 if shoved else 0
 	_place(false, i, xf, size, color, custom)
 	if record.is_valid():
 		record.call(_place.bind(i, xf, size, color, custom))
@@ -173,7 +199,7 @@ func spawn(xf: Transform3D, size: Vector3, vel: Vector3, spin: Vector3, color: C
 func _launch(i: int, size: Vector3, vel: Vector3, spin: Vector3, settled: bool) -> void:
 	var body := _bodies[i]
 	body.mass = clampf(DENSITY * size.x * size.y * size.z, MIN_MASS, MAX_MASS)
-	body.collision_layer = LAYER_WORLD
+	body.collision_layer = LAYER_DEBRIS if _shoved[i] == 1 else LAYER_WORLD
 	body.collision_mask = LAYER_WORLD | LAYER_AIRFRAME
 	spawned_total += 1
 	_born[i] = _ticks
@@ -224,6 +250,29 @@ func _leave(_instant: bool, xf: Transform3D, size: Vector3, color: Color, custom
 	_left.visible_instance_count = _left_count
 
 
+## A drawn block with no body (a heap piece or a standing stump: WorldDamage
+## gives those their colliders). Recorded for the replay.
+func leave(xf: Transform3D, size: Vector3, color: Color, custom: Color) -> void:
+	_leave(false, xf, size, color, custom)
+	if record.is_valid():
+		record.call(_leave.bind(xf, size, color, custom))
+
+
+## What held up the settled blocks in `box` is gone: they fall again.
+func wake_in(box: AABB) -> void:
+	for i: int in limit:
+		if _state[i] != State.SETTLED or not box.has_point(_bodies[i].global_position):
+			continue
+		var body := _bodies[i]
+		body.freeze = false
+		body.sleeping = false
+		_prev_v[i] = Vector3.ZERO
+		_still[i] = 0.0
+		_state[i] = State.FLYING
+		flying_count += 1
+		set_physics_process(true)
+
+
 func _take_slot() -> int:
 	var oldest := -1
 	for i: int in limit:
@@ -270,7 +319,7 @@ func _physics_process(dt: float) -> void:
 		var dv := (v - _prev_v[i]).length()
 		_prev_v[i] = v
 		# The first ticks after a split the pieces still push apart.
-		if dv > SHATTER_DV and _ticks - _born[i] > SPLIT_GRACE:
+		if dv > (FRAGILE_DV if _fragile[i] == 1 else SHATTER_DV) and _ticks - _born[i] > SPLIT_GRACE:
 			if _shatter(i, dv):
 				continue
 		var aged := float(_ticks - _born[i]) * dt > MAX_FLIGHT
@@ -305,6 +354,12 @@ func _shatter(i: int, dv: float) -> bool:
 		return true
 	shattered_total += 1
 	shattered.emit(xf.origin, size.length(), color)
+	var fragile := _fragile[i] == 1
+	var shoved := _shoved[i] == 1
+	# Whatever was lying on it loses its support.
+	var top := AABB(xf.origin - size * 0.75, size * 1.5)
+	top.size.y += 3.0
+	wake_in(top)
 	var piece := Vector3(size.x / float(splits.x), size.y / float(splits.y), size.z / float(splits.z))
 	var dust := color.darkened(0.12)
 	# Broken through: concrete inside, no facade any more.
@@ -325,6 +380,8 @@ func _shatter(i: int, dv: float) -> bool:
 				var kick := out * dv * _rng.randf_range(0.1, 0.25) + Vector3.UP * dv * 0.05
 				var spin := Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0))
 				var cut := piece * (1.0 - GAP) - Vector3.ONE * GAP
+				if not first and fragile and _rng.randf() > FRAGILE_KEEP:
+					continue
 				if first:
 					# The block itself becomes the first piece.
 					first = false
@@ -335,7 +392,7 @@ func _shatter(i: int, dv: float) -> bool:
 						record.call(_place.bind(i, Transform3D(basis, at), cut, dust, broken))
 					_launch(i, cut, v + kick, spin, false)
 				else:
-					spawn(Transform3D(basis, at), cut, v + kick, spin, dust, broken)
+					spawn(Transform3D(basis, at), cut, v + kick, spin, dust, broken, false, fragile, shoved)
 	return true
 
 
