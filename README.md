@@ -8,4 +8,4 @@ To install the launcher (once; it updates the game by itself after that):
 - Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
   (unsigned: "More info", then "Run anyway")
 
-Latest: v0.1.2-b53. Hits are smoother: a collapse is built over several frames, the standing building keeps far fewer colliders, shaders and sounds are loaded at start. A building that breaks no longer turns into a default one: falling pieces and the stump keep the same windows.
+Latest: v0.1.2-b54. Holes in buildings are now the size of the aircraft (a fuselage tunnel, thin wing slots) instead of huge boxes. New start mode in the hangar: Over the city, a quick way to crash into buildings again and again.

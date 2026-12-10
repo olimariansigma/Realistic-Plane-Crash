@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 53,
-	"tag": "v0.1.2-b53",
+	"build": 54,
+	"tag": "v0.1.2-b54",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Hits are smoother: a collapse is built over several frames, the standing building keeps far fewer colliders, shaders and sounds are loaded at start. A building that breaks no longer turns into a default one: falling pieces and the stump keep the same windows.",
+	"notes": "Holes in buildings are now the size of the aircraft (a fuselage tunnel, thin wing slots) instead of huge boxes. New start mode in the hangar: Over the city, a quick way to crash into buildings again and again.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b53.pck",
-			"size": 4162512,
-			"sha256": "86258a68328c70f295e80930ad5eb24135f46f37f9c3f956ffd0cbf29b5c77f9"
+			"file": "crash-lab-android-b54.pck",
+			"size": 4165552,
+			"sha256": "88450f0dc9785cc2bfb26ffb00927a17b07b2b68caa4434dd4fa135e3878cb89"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b53.pck",
-			"size": 4162512,
-			"sha256": "13d721e821186f5da7796595126d3862afdb02074a0ade6348df4774af829a0f"
+			"file": "crash-lab-windows-b54.pck",
+			"size": 4165552,
+			"sha256": "4780c25ed4abc533d54557afe756a53af83bf157ae1470439ac8255378ee606b"
 		}
 	},
 	"launcher_files": {
