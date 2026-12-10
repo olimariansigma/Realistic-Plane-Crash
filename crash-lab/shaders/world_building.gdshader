@@ -153,6 +153,13 @@ void fragment() {
 			vec3 detail = mix(wall, gl, win);
 			vec3 avg = mix(base, glassc * 0.9, wfrac);
 			col = mix(detail, avg, fade);
+			// Weathering: rain streaks run down from each window sill, and the
+			// lowest storey is dirtied by splash and traffic grime.
+			float below = step(f.y, wr.y) * smoothstep(0.0, 0.25, f.x - wr.x) * smoothstep(0.0, 0.25, wr.z - f.x);
+			float streak = below * (1.0 - f.y / max(wr.y, 0.01)) * (0.4 + 0.6 * hash21(vec2(id.x, seed * 23.0)));
+			float grime = 1.0 - smoothstep(0.0, 1.5, v);
+			grime *= 0.6 + 0.4 * hash21(vec2(floor(u * 1.3), seed));
+			col *= 1.0 - (0.14 * streak * (1.0 - fade) + 0.28 * grime);
 			emis = vec3(1.0, 0.75, 0.4) * 0.28 * lit * (1.0 - fade);
 			rough = mix(0.88, 0.22, win * (1.0 - fade));
 			spec = mix(0.12, 0.7, win * (1.0 - fade));

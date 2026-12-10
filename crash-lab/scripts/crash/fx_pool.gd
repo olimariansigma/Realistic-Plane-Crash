@@ -7,9 +7,14 @@ extends Node3D
 const DUST_COUNT := 6
 ## Smoke, dust and fire sprites are invisible nearer the camera than
 ## FADE_NEAR and fully drawn beyond FADE_FAR (m).
-const FADE_NEAR := 6.0
-const FADE_FAR := 30.0
+const FADE_NEAR := 12.0
+const FADE_FAR := 55.0
 ## One-shot water plumes (slams, parts hitting the lake).
+## Wreck fires burn at full strength this long (s), then die down over the
+## next EMBER_TIME to a smouldering quarter: the fuel is gone within minutes
+## and what is left (cabin furnishings, tyres, magnesium) smoulders for hours.
+const FIRE_FULL_TIME := 150.0
+const FIRE_EMBER_TIME := 180.0
 const SPLASH_COUNT := 4
 ## Simultaneous metal-on-ground scrapes with sparks (concrete) or a spray of
 ## soil (grass).
@@ -37,6 +42,7 @@ var _pools_used: int = 0
 var _fire: Array[GPUParticles3D] = []
 var _smoke: Array[GPUParticles3D] = []
 var _fire_source: Array[FireSource] = []
+var _fire_age: PackedFloat32Array = PackedFloat32Array()
 var _fires_used: int = 0
 var _dust: Array[GPUParticles3D] = []
 var _dust_next: int = 0
@@ -74,6 +80,8 @@ func setup(quality: int) -> void:
 		add_child(smoke)
 		_smoke.append(smoke)
 		_fire_source.append(null)
+	_fire_age.resize(max_fires)
+	_fire_age.fill(0.0)
 	for k: int in SCRAPE_SLOTS:
 		var spark := _make_emitter("Sparks%d" % k, int(56.0 * density), 0.55, _spark_process(), _streak(), 1.0)
 		(spark.draw_pass_1 as QuadMesh).size = Vector2(0.07, 0.9)
@@ -170,6 +178,9 @@ func start_fire(source: FireSource) -> void:
 	var i := _fires_used
 	_fires_used += 1
 	_fire_source[i] = source
+	_fire_age[i] = 0.0
+	_fire[i].amount_ratio = 1.0
+	_smoke[i].amount_ratio = 1.0
 	var scale := 0.7 + source.intensity * 1.3
 	# Node scale spreads the particles; the quads are sized to match.
 	_fire[i].scale = Vector3(scale, scale, scale)
@@ -289,7 +300,7 @@ func burst_dust(pos: Vector3, size: float) -> void:
 	var dust := _dust[_dust_next]
 	_dust_next = (_dust_next + 1) % DUST_COUNT
 	dust.global_position = pos
-	var s := clampf(size, 0.5, 7.0)
+	var s := clampf(size, 0.5, 4.5)
 	dust.scale = Vector3(s, s, s)
 	(dust.draw_pass_1 as QuadMesh).size = Vector2(3.2, 3.2) * s
 	dust.restart()
@@ -386,6 +397,11 @@ func _process(delta: float) -> void:
 		pos.y = maxf(pos.y, 0.3)
 		_fire[i].global_position = pos
 		_smoke[i].global_position = pos
+		_fire_age[i] += delta
+		var burnt := clampf((_fire_age[i] - FIRE_FULL_TIME) / FIRE_EMBER_TIME, 0.0, 1.0)
+		if burnt > 0.0:
+			_fire[i].amount_ratio = lerpf(1.0, 0.25, burnt)
+			_smoke[i].amount_ratio = lerpf(1.0, 0.5, burnt)
 
 
 func _make_blob() -> GradientTexture2D:
@@ -562,7 +578,7 @@ func _dust_process() -> ParticleProcessMaterial:
 	m.scale_max = 1.4
 	m.scale_curve = _scale_curve([Vector2(0.0, 0.3), Vector2(0.5, 1.0), Vector2(1.0, 1.6)])
 	m.color_ramp = _ramp(
-			[Color(0.5, 0.47, 0.42, 0.0), Color(0.48, 0.45, 0.4, 0.3), Color(0.5, 0.48, 0.45, 0.0)],
+			[Color(0.5, 0.47, 0.42, 0.0), Color(0.48, 0.45, 0.4, 0.2), Color(0.5, 0.48, 0.45, 0.0)],
 			[0.0, 0.15, 1.0])
 	return m
 

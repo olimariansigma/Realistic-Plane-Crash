@@ -15,6 +15,13 @@ const ONESHOT_VOICES := 12
 ## Shortest gap between impact sounds from one part, and between panel clatters.
 const IMPACT_GAP := 0.15
 const CLATTER_GAP := 0.12
+## Speed of sound (m/s): a blast heard from afar arrives after the flash.
+const SOUND_SPEED := 343.0
+## Nearer than this (s of delay) a sound just plays.
+const MIN_DELAY := 0.12
+## Shortest gap between tree snaps and between rubble breaking up (s).
+const TREE_GAP := 0.08
+const RUBBLE_GAP := 0.25
 
 var _aircraft: Aircraft
 var _director: CrashDirector
@@ -33,6 +40,10 @@ var _voices: Array[AudioStreamPlayer3D] = []
 var _next_voice: int = 0
 var _last_hit: PackedFloat32Array = PackedFloat32Array()
 var _last_clatter: float = -10.0
+var _last_tree: float = -10.0
+var _last_rubble: float = -10.0
+## Sounds still on their way to the listener: [due time, key, position, level, pitch].
+var _pending: Array = []
 var _gear_down: PackedByteArray = PackedByteArray()
 var _clock: float = 0.0
 var _muted: bool = false
@@ -92,6 +103,13 @@ func setup(aircraft: Aircraft, director: CrashDirector, recorder: CrashRecorder)
 	aircraft.tyre_burst.connect(_on_tyre_burst)
 	aircraft.fire_started.connect(_on_fire_started)
 	aircraft.fireball.connect(_on_fireball)
+	var damage := WorldDamage.current
+	if damage != null:
+		damage.building_breached.connect(_on_building_breached)
+		damage.building_collapsed.connect(_on_building_collapsed)
+		damage.tree_felled.connect(_on_tree_felled)
+		if damage.rubble != null:
+			damage.rubble.shattered.connect(_on_rubble_shattered)
 
 
 func _stream(key: String) -> AudioStream:
@@ -134,6 +152,7 @@ func _process(delta: float) -> void:
 		return
 	_clock += delta
 	_muted = _recorder != null and _recorder.playing
+	_deliver()
 	var tel := _aircraft.telemetry
 	for i: int in _aircraft.engines.size():
 		var e := _aircraft.engines[i]
@@ -192,6 +211,33 @@ func _play(key: String, pos: Vector3, level: float, pitch: float) -> void:
 	v.play()
 
 
+## A one-shot that reaches the listener after the time the sound needs to
+## travel there: the flash and the dust come first, the bang follows.
+func _play_far(key: String, pos: Vector3, level: float, pitch: float) -> void:
+	if _muted:
+		return
+	var cam := get_viewport().get_camera_3d()
+	var delay := 0.0 if cam == null else cam.global_position.distance_to(pos) / SOUND_SPEED
+	if delay < MIN_DELAY or _pending.size() >= 24:
+		_play(key, pos, level, pitch)
+		return
+	_pending.append([_clock + delay, key, pos, level, pitch])
+
+
+## Plays what has arrived.
+func _deliver() -> void:
+	var n := _pending.size()
+	var i := 0
+	while i < n:
+		var p: Array = _pending[i]
+		if float(p[0]) <= _clock:
+			_play(p[1], p[2], p[3], p[4])
+			_pending.remove_at(i)
+			n -= 1
+		else:
+			i += 1
+
+
 ## Energy to loudness: 10 kJ barely heard, 10 MJ full.
 static func _energy_level(energy: float) -> float:
 	return clampf((log(maxf(energy, 1.0)) / log(10.0) - 4.0) / 3.0, 0.0, 1.0)
@@ -240,7 +286,7 @@ func _on_tyre_burst(_gear: GearUnit, world_pos: Vector3) -> void:
 
 ## A fuel fireball: a deep, long boom, louder and lower the bigger it is.
 func _on_fireball(pos: Vector3, _velocity: Vector3, kg: float) -> void:
-	_play("explosion", pos, clampf(0.9 + kg / 3000.0, 0.9, 1.6), clampf(0.75 - kg / 20000.0, 0.45, 0.75))
+	_play_far("explosion", pos, clampf(0.9 + kg / 3000.0, 0.9, 1.6), clampf(0.75 - kg / 20000.0, 0.45, 0.75))
 
 
 func _on_fire_started(source: FireSource) -> void:
@@ -249,3 +295,32 @@ func _on_fire_started(source: FireSource) -> void:
 		_play("explosion", at, 1.2, 0.8)
 	else:
 		_play("ab_whump", at, 0.9, 1.0)
+
+
+## An aircraft going through a wall: concrete and glass breaking.
+func _on_building_breached(pos: Vector3, velocity: Vector3, _color: Color) -> void:
+	var level := clampf(0.5 + velocity.length() / 160.0, 0.5, 1.2)
+	_play_far("crunch", pos, level, 0.7)
+	_play_far("glass", pos, level * 0.8, randf_range(0.85, 1.1))
+
+
+## A building coming down: a long low rumble, lower the bigger it is.
+func _on_building_collapsed(center: Vector3, size: Vector3, _color: Color) -> void:
+	_play_far("collapse", center, clampf(0.7 + size.length() / 160.0, 0.7, 1.4), clampf(1.2 - size.y / 160.0, 0.6, 1.1))
+
+
+## A trunk snapping: sharper and higher for a small tree.
+func _on_tree_felled(pos: Vector3, _velocity: Vector3, height: float) -> void:
+	if _clock - _last_tree < TREE_GAP:
+		return
+	_last_tree = _clock
+	_play_far("tree_snap", pos, clampf(0.5 + height / 40.0, 0.5, 1.0), clampf(1.5 - height / 25.0, 0.6, 1.4))
+
+
+## Rubble breaking up on landing (one at a time: a pancaking tower breaks
+## dozens of blocks a second).
+func _on_rubble_shattered(pos: Vector3, size: float, _color: Color) -> void:
+	if _clock - _last_rubble < RUBBLE_GAP:
+		return
+	_last_rubble = _clock
+	_play_far("debris_chunk", pos, clampf(size / 8.0, 0.3, 0.9), clampf(1.0 - size / 20.0, 0.5, 1.0))

@@ -41,6 +41,9 @@ func _initialize() -> void:
 		"explosion": _explosion(),
 		"ab_whump": _ab_whump(),
 		"creak": _creak(),
+		"collapse": _collapse(),
+		"glass": _glass(),
+		"tree_snap": _tree_snap(),
 	}
 	var us := Time.get_ticks_usec() - t0
 	print("baked %d sounds, %.1f s of audio, %.0f ms (%.2f us/sample)" % [bank.size(), float(_total_samples) / RATE,
@@ -497,3 +500,71 @@ func _creak() -> PackedFloat32Array:
 	_bandpass(x, 420.0, 6.0)
 	_bandpass(x, 420.0, 2.0)
 	return _finish(x, 0.8, false)
+
+
+## A building coming down: brown-noise rumble (40-300 Hz) that swells over
+## half a second, shudders as floors let go, and fades over five seconds,
+## with sparse debris ticks (1-4 kHz) on top.
+func _collapse() -> PackedFloat32Array:
+	_seed = 77
+	var x := _buf(5.5)
+	var brown := 0.0
+	var l := 0.0
+	var tick := 0.0
+	for i: int in x.size():
+		var t := float(i) / RATE
+		brown = brown * 0.995 + _noise() * 0.1
+		l += (brown - l) * _k(230.0)
+		var swell := (1.0 - exp(-t / 0.35)) * exp(-t / 2.1)
+		var shudder := 1.0 + 0.35 * sin(TAU * 5.5 * t + 3.0 * sin(TAU * 0.9 * t))
+		var rate := 90.0 * exp(-t / 1.6)
+		if absf(_noise()) < rate / RATE:
+			tick += _noise() * 0.9
+		tick *= 0.9
+		x[i] = l * 14.0 * swell * shudder + tick * 0.35 * swell
+	return _finish(x, 0.95, false)
+
+
+## Window glass breaking: a thinning rain of short bright ringing clicks
+## (2-8 kHz, 5-20 ms), dense at first and gone in about a second.
+func _glass() -> PackedFloat32Array:
+	_seed = 31
+	var x := _buf(1.3)
+	var t := 0.0
+	while t < 1.2:
+		var rate := 260.0 * exp(-t / 0.35)
+		t += -log(maxf(_noise() * 0.5 + 0.5, 0.001)) / maxf(rate, 4.0)
+		var start := int(t * RATE)
+		var f := 2000.0 + 6000.0 * absf(_noise())
+		var life := int((0.005 + 0.015 * absf(_noise())) * RATE)
+		var amp := 0.3 + 0.7 * absf(_noise())
+		for k: int in life:
+			if start + k >= x.size():
+				break
+			var env := exp(-float(k) / (float(life) * 0.35))
+			x[start + k] += sin(TAU * f * float(k) / RATE) * env * amp
+	return _finish(x, 0.9, false)
+
+
+## A trunk breaking: a sharp crack (200 Hz-2 kHz, 5 ms attack, 150 ms decay)
+## and the splintering crackle after it.
+func _tree_snap() -> PackedFloat32Array:
+	_seed = 53
+	var x := _buf(0.9)
+	var l := 0.0
+	for i: int in x.size():
+		var t := float(i) / RATE
+		var crack := _noise() * (1.0 - exp(-t / 0.005)) * exp(-t / 0.15)
+		var rate := 160.0 * exp(-t / 0.3)
+		var pop := 0.0
+		if absf(_noise()) < rate / RATE:
+			pop = _noise() * 0.8
+		l += (pop - l) * _k(3000.0)
+		x[i] = crack + l * (1.0 if t > 0.05 else 0.3)
+	_bandpass(x, 1100.0, 0.9)
+	var ph := 0.0
+	for i: int in x.size():
+		var t := float(i) / RATE
+		ph += TAU * (110.0 - 40.0 * minf(t / 0.2, 1.0)) / RATE
+		x[i] += sin(ph) * exp(-t / 0.09) * 0.9
+	return _finish(x, 0.92, false)
