@@ -93,6 +93,12 @@ func setup(aircraft: Aircraft, director: CrashDirector, recorder: CrashRecorder)
 		v.attenuation_filter_cutoff_hz = 9000.0
 		add_child(v)
 		_voices.append(v)
+	# Every one-shot is loaded now: read from disk the first time it plays, a
+	# hit was also a file read.
+	for key: String in ["thud", "clang_a", "clang_b", "crunch", "tear_long", "tear_short", "debris_panel",
+			"debris_chunk", "chirp", "strut_thump", "gear_clunk", "explosion", "ab_whump", "creak", "collapse",
+			"glass", "tree_snap"]:
+		_stream(key)
 	_last_hit.resize(aircraft.parts.size())
 	_last_hit.fill(-10.0)
 	_gear_down.resize(aircraft.gears.size())

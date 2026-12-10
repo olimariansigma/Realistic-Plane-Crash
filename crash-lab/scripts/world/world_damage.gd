@@ -81,6 +81,14 @@ const QUIET_TICKS := 90
 const QUIET_SPEED := 3.0
 const CELL_SIZE := 6.0
 const CELL_MAX := 100
+## What a collapse is made of is created a few at a time over the following
+## ticks (JOBS_PER_TICK), not all in the tick it happens: ~400 pieces and
+## colliders in one tick was a 4 ms hitch on a desktop, a stutter on a phone.
+const JOB_SOLID := 0
+const JOB_BLOCK := 1
+const JOB_HIDE := 2
+const JOB_FINISH := 3
+const JOBS_PER_TICK := 24
 ## Instances the damaged variant of the building MultiMesh can hold.
 const DAMAGED_CAP := 640
 const COLLAPSE_TIME := 3.5
@@ -129,6 +137,14 @@ const TREE_CELL := 40.0
 
 ## The world's damage model (one world at a time), for the aircraft to find.
 static var current: WorldDamage
+
+## CRASHLAB_PROFILE=1 prints every stage of the damage code that takes over
+## 1.5 ms: each hit is a hitch on a phone, where it costs several times that.
+static var _profile: bool = OS.has_environment("CRASHLAB_PROFILE")
+static func _slow(label: String, t0: int) -> void:
+	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	if ms > 1.5:
+		print("  [damage] %s %.1f ms" % [label, ms])
 
 # Buildings.
 var _b_aabb: Array[AABB] = []
@@ -197,6 +213,8 @@ var _dmg_solid_mat: ShaderMaterial
 var _node_orig_mat: Dictionary = {}
 ## Breached buildings waiting for the aircraft to leave, and the ones it was
 ## near this tick.
+var _jobs: Array = []
+var _job_next: int = 0
 var _breached: Dictionary = {}
 var _touched: Dictionary = {}
 var _last_aircraft: WeakRef
@@ -481,14 +499,20 @@ func interact(aircraft: Aircraft, dt: float) -> void:
 			_hit_buildings(part, v, dt)
 		if origin.y - reach < VEHICLE_TOP and not _v_grid.is_empty():
 			_hit_vehicles(part, v, dt)
+	var tc := Time.get_ticks_usec()
 	for id: int in _inside:
 		_crush_all(aircraft, id, _inside[id], dt)
+	if _profile:
+		_slow("crush_all (all buildings)", tc)
 	for id: int in _roof_weight:
 		var area := maxf(_roof_area[id], 1.0)
 		if (_b_state[id] == 0 or _b_state[id] == 3) and _roof_weight[id] / area > _b_pressure[id] * ROOF_LOAD_SHARE:
 			# The floors under the wreck give way: a shaft of its footprint.
 			_cave_in(id, _roof_part[id], _roof_box[id])
+	var t0 := Time.get_ticks_usec()
 	_flush_holes()
+	if _profile:
+		_slow("flush_holes", t0)
 
 
 ## The part's oriented hull box as a world-axis box.
@@ -605,7 +629,10 @@ func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
 	_b_quiet[id] = 0
 	_b_spall_at[id] = 0.0
 	set_physics_process(true)
+	var t0 := Time.get_ticks_usec()
 	_show_damaged_once(id)
+	if _profile:
+		_slow("show_damaged", t0)
 	for body: Variant in _b_bodies[id]:
 		var sb := body as StaticBody3D
 		if sb != null:
@@ -618,7 +645,10 @@ func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
 	_b_hit_v[id] = v
 	_b_hit_low[id] = _world_aabb(part).position.y if part != null else _b_aabb[id].position.y
 	building_breached.emit(at, v, _b_color[id])
+	var t1 := Time.get_ticks_usec()
 	_blow_out(id, part, v, at)
+	if _profile:
+		_slow("blow_out", t1)
 
 
 ## Facade and floor pieces knocked loose where a part breaks in: loose
@@ -723,7 +753,10 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 		# Has it lost the section that holds the rest up?
 		if _b_changed[id] == 1 and (Engine.get_physics_frames() + id) % 6 == 0:
 			_b_changed[id] = 0
+			var t0 := Time.get_ticks_usec()
 			var lost := _section_lost(id)
+			if _profile:
+				_slow("section_lost", t0)
 			if lost < INF:
 				_collapse(id, aircraft, lost)
 
@@ -791,10 +824,10 @@ func _collapse(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
 	_b_state[id] = 2
 	buildings_collapsed += 1
 	if rubble != null and (_boxes != null or not (_b_nodes[id] as Array).is_empty()):
-		_hide_building(false, id)
-		if record.is_valid():
-			record.call(_hide_building.bind(id))
+		var t0 := Time.get_ticks_usec()
 		_break_up(id, aircraft, lost_at)
+		if _profile:
+			_slow("break_up", t0)
 		var box := _b_aabb[id].grow(2.0)
 		box.size.y += 4.0
 		rubble.wake_in(box)
@@ -836,7 +869,7 @@ func _break_up(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
 		stump_top = base_y
 	var slender := full > SLENDER * minf(bounds.size.x, bounds.size.z)
 	var fallen := bounds.end.y - stump_top
-	var cut_y := stump_top if slender else stump_top + fallen * CRUSH_SHARE
+	var cut_y := stump_top if slender else stump_top
 	var peak := clampf(fallen * (HEAP_SLENDER if slender else HEAP_SHARE), 0.5, HEAP_MAX)
 	_solid_of(id)
 	# From now on it resists as its stump and mound.
@@ -875,7 +908,6 @@ func _break_up(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
 		omega = Vector3.UP.cross(dir) * clampf(0.2 + speed * 0.003, 0.2, 0.6)
 	# Stump outlines, for the mound to lie on: [transform, size, top].
 	var stumps: Array = []
-	var pool_full := false
 	for n: int in vols.size():
 		var xf0: Transform3D = vols[n][0]
 		var col: Color = vols[n][1]
@@ -884,51 +916,92 @@ func _break_up(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
 		var size := Vector3(xf0.basis.x.length(), xf0.basis.y.length(), xf0.basis.z.length())
 		var bottom := xf0.origin.y - size.y * 0.5
 		var top := xf0.origin.y + size.y * 0.5
+		# The facade the building shader draws on this box: whole window
+		# columns and whole floors, so every piece cut along them keeps the
+		# windows exactly as they were (cut anywhere, the shader fits a new
+		# grid to each piece and the building turns into a different one).
+		var style := int(floorf(custom.r + 0.5))
+		var wall_x := _facade(style, custom.g, size.x, size.y, custom.a > 0.5)
+		var wall_z := _facade(style, custom.g, size.z, size.y, custom.a > 0.5)
+		var cw_x: float = wall_x[0]
+		var cw_z: float = wall_z[0]
+		var cols_x: int = wall_x[1]
+		var cols_z: int = wall_z[1]
+		var fhe: float = wall_x[2]
+		var floors: int = wall_x[3]
+		var band: float = wall_x[4]
+		var low_custom := Color(custom.r, custom.g, custom.b, 2.0 if band > 0.0 else 0.0)
+		var up_custom := Color(custom.r, custom.g, custom.b, 0.0)
 		if bottom < stump_top - 0.5:
-			# Standing columns, the top of each broken off unevenly.
+			# Standing columns, the top of each broken off a floor or so
+			# unevenly.
 			var h := minf(top, stump_top) - bottom
-			stumps.append([xf0, size, bottom + h])
-			var standing := xf0 * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
-			standing.size.y = h + (peak if top > stump_top else 0.0)
-			after.append(standing)
-			var nx := clampi(roundi(size.x / STUMP_COLUMN), 1, STUMP_COLUMNS)
-			var nz := clampi(roundi(size.z / STUMP_COLUMN), 1, STUMP_COLUMNS)
-			for a: int in nx:
-				for c: int in nz:
-					var ch := h - (rng.randf_range(0.0, minf(1.5, h * 0.3)) if top > stump_top else 0.0)
-					var local := Vector3(((float(a) + 0.5) / float(nx) - 0.5) * size.x, 0.0,
-							((float(c) + 0.5) / float(nz) - 0.5) * size.z)
-					var foot := basis * local + Vector3(xf0.origin.x, bottom, xf0.origin.z)
-					var bsize := Vector3(size.x / float(nx), ch, size.z / float(nz))
-					# Broken off below where the aircraft is or goes.
-					ch = minf(ch, _free_below(parts, paths, basis, bsize, foot) - bottom - 0.3)
-					if ch < 0.8:
-						continue
-					bsize.y = ch
-					_solid(heap, Transform3D(basis, foot + Vector3(0.0, ch * 0.5, 0.0)), bsize, col, custom)
-		var lo := maxf(bottom, cut_y)
-		if top - lo < 0.5 or pool_full:
+			var stump_floors := floori((h - band) / fhe)
+			if stump_floors >= 1:
+				var stump_h := band + float(stump_floors) * fhe
+				stumps.append([xf0, size, bottom + stump_h])
+				var standing := xf0 * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
+				standing.size.y = stump_h + (peak if top > stump_top else 0.0)
+				after.append(standing)
+				var runs_x := _runs(cols_x, maxi(1, roundi(STUMP_COLUMN / cw_x)))
+				var runs_z := _runs(cols_z, maxi(1, roundi(STUMP_COLUMN / cw_z)))
+				var done_x := 0
+				for kx: int in runs_x.size():
+					var done_z := 0
+					for kz: int in runs_z.size():
+						var cx := float(runs_x[kx]) * cw_x
+						var cz := float(runs_z[kz]) * cw_z
+						var nfl := stump_floors
+						if top > stump_top and nfl >= 2 and rng.randf() < 0.6:
+							nfl -= 1
+						var local := Vector3((float(done_x) * cw_x + cx * 0.5) - size.x * 0.5, 0.0,
+								(float(done_z) * cw_z + cz * 0.5) - size.z * 0.5)
+						var foot := basis * local + Vector3(xf0.origin.x, bottom, xf0.origin.z)
+						# Broken off below where the aircraft is or goes.
+						var room := _free_below(parts, paths, basis, Vector3(cx, stump_h, cz), foot) - bottom - 0.3
+						nfl = mini(nfl, floori((room - band) / fhe))
+						done_z += runs_z[kz]
+						if nfl < 1:
+							continue
+						var ch := band + float(nfl) * fhe
+						_jobs.append([JOB_SOLID, heap, Transform3D(basis, foot + Vector3(0.0, ch * 0.5, 0.0)),
+								Vector3(cx, ch, cz), col, low_custom])
+					done_x += runs_x[kx]
+		# What falls: whole floors from the first one above the cut.
+		var first := 0
+		if cut_y > bottom + band + 0.01:
+			first = ceili((cut_y - bottom - band) / fhe)
+		if first >= floors:
 			continue
-		var nx := maxi(1, roundi(size.x / block))
-		var nz := maxi(1, roundi(size.z / block))
-		var ny := maxi(1, roundi((top - lo) / block))
-		var slab := SLAB_SHARE
+		var target_x := maxi(1, roundi(block / cw_x))
+		var target_z := maxi(1, roundi(block / cw_z))
+		var target_f := maxi(1, roundi(block / fhe))
 		if slender:
 			# A few big pieces: storey-high drums of the shaft, the cab whole.
 			var seg := clampf(minf(size.x, size.z), 3.0, 14.0)
-			nx = maxi(1, roundi(size.x / (seg * 1.5)))
-			nz = maxi(1, roundi(size.z / (seg * 1.5)))
-			ny = maxi(1, roundi((top - lo) / seg))
-			slab = 0.97
-		var cx := size.x / float(nx)
-		var cy := (top - lo) / float(ny)
-		var cz := size.z / float(nz)
-		for b: int in ny:
-			for a: int in nx:
-				for c: int in nz:
-					var local := Vector3((float(a) + 0.5) * cx - size.x * 0.5, 0.0, (float(c) + 0.5) * cz - size.z * 0.5)
-					var at := basis * local + Vector3(xf0.origin.x, lo + (float(b) + 0.5) * cy, xf0.origin.z)
-					var bsize := Vector3(cx * 0.97, maxf(cy * slab, 0.5), cz * 0.97)
+			target_x = maxi(1, roundi(seg * 1.5 / cw_x))
+			target_z = maxi(1, roundi(seg * 1.5 / cw_z))
+			target_f = maxi(1, roundi(seg / fhe))
+		var runs_x := _runs(cols_x, target_x)
+		var runs_z := _runs(cols_z, target_z)
+		var runs_f := _runs(floors - first, target_f)
+		var done_f := first
+		for b: int in runs_f.size():
+			var with_band := first == 0 and band > 0.0 and b == 0
+			var y0 := bottom + (0.0 if with_band else band + float(done_f) * fhe)
+			var hgt := float(runs_f[b]) * fhe + (band if with_band else 0.0)
+			var piece_custom := low_custom if with_band else up_custom
+			var done_x := 0
+			for kx: int in runs_x.size():
+				var cx := float(runs_x[kx]) * cw_x
+				var done_z := 0
+				for kz: int in runs_z.size():
+					var cz := float(runs_z[kz]) * cw_z
+					var local := Vector3((float(done_x) * cw_x + cx * 0.5) - size.x * 0.5, 0.0,
+							(float(done_z) * cw_z + cz * 0.5) - size.z * 0.5)
+					var at := basis * local + Vector3(xf0.origin.x, y0 + hgt * 0.5, xf0.origin.z)
+					var bsize := Vector3(cx * 0.97, hgt * 0.98, cz * 0.97)
+					done_z += runs_z[kz]
 					# Where a part is now it has crushed it; where one is about
 					# to be, the piece goes along with it.
 					if not _clear_of(now, basis, bsize, at):
@@ -952,17 +1025,45 @@ func _break_up(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
 						# a tower cab knocks it along, it does not stop the wing).
 						var m := clampf(RubblePool.DENSITY * bsize.x * bsize.y * bsize.z, RubblePool.MIN_MASS, RubblePool.MAX_MASS)
 						vel += carry[hit] * (carry_mass[hit] / (carry_mass[hit] + m))
-					if rubble.spawn(Transform3D(basis, at), bsize, vel, spin, col, custom, false, true, struck) < 0:
-						pool_full = true
-						break
-				if pool_full:
-					break
-			if pool_full:
-				break
+					_jobs.append([JOB_BLOCK, Transform3D(basis, at), bsize, vel, spin, col, piece_custom, struck])
+			done_f += runs_f[b]
 	_mound(id, heap, stumps, peak, parts, paths, rng)
 	_b_solid[id] = after
-	if heap.get_child_count() == 0:
-		heap.queue_free()
+	# The building itself goes once its pieces are in place, so there is no
+	# gap between it going and them appearing.
+	_jobs.append([JOB_HIDE, id])
+	_jobs.append([JOB_FINISH, heap])
+	set_physics_process(true)
+
+
+## The window grid world_building.gdshader gives a face `width` m wide on a
+## box `h` m high, so a piece cut along it keeps it: [window width, columns,
+## floor height, floors, ground-floor band height]. The same rules as the
+## shader's fragment().
+static func _facade(style: int, seed: float, width: float, h: float, band_flag: bool) -> Array:
+	var band := 4.5 if band_flag and h > 12.0 else 0.0
+	var fh := lerpf(3.0, 3.6, fposmod(seed * 13.7, 1.0))
+	var cwt := 1.7
+	if style == 1:
+		cwt = 3.0
+	elif style == 2:
+		cwt = 2.8
+	elif style > 4:
+		cwt = 5.0
+	cwt *= lerpf(0.9, 1.3, fposmod(seed * 5.1, 1.0))
+	var columns := maxi(1, floori(width / cwt + 0.5))
+	var floors := maxi(1, floori((h - band) / fh + 0.5))
+	return [width / float(columns), columns, (h - band) / float(floors), floors, band]
+
+
+## `n` cells split into runs of about `target` cells.
+static func _runs(n: int, target: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var k := maxi(1, roundi(float(n) / float(maxi(target, 1))))
+	k = mini(k, n)
+	for i: int in k:
+		out.append(n / k + (1 if i < n % k else 0))
+	return out
 
 
 ## The crushed storeys: a low mound of broken concrete, highest in the
@@ -1009,8 +1110,12 @@ func _mound(id: int, heap: StaticBody3D, stumps: Array, peak: float, parts: Arra
 			pieces += 1
 
 
-## A drawn rubble piece with a box in the heap's collider.
+## A drawn rubble piece with a box in the heap's collider (queued: see `_jobs`).
 func _solid(heap: StaticBody3D, xf: Transform3D, size: Vector3, color: Color, custom: Color) -> void:
+	_jobs.append([JOB_SOLID, heap, xf, size, color, custom])
+
+
+func _solid_now(heap: StaticBody3D, xf: Transform3D, size: Vector3, color: Color, custom: Color) -> void:
 	rubble.leave(xf, size, color, custom)
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -1295,6 +1400,7 @@ func _hit_tanks(part: AircraftPart, v: Vector3) -> void:
 ## The MultiMesh the boxes of a hit building move to: the same box mesh drawn
 ## by the damaged variant of the building shader.
 func _make_damaged_layer() -> void:
+	_warm_up_solid()
 	var box := BoxMesh.new()
 	box.material = _dmg_building_mat
 	_dmg_mm = MultiMesh.new()
@@ -1312,6 +1418,24 @@ func _make_damaged_layer() -> void:
 	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	mmi.custom_aabb = AABB(Vector3(-20000.0, -100.0, -20000.0), Vector3(40000.0, 1000.0, 40000.0))
 	add_child(mmi)
+
+
+## The damaged variant of the airport shader is first used the moment a
+## structure is hit: compiled then, that is a hitch of its own. A tiny quad in
+## the structures' vertex format, always counted as in view (its bounds are
+## huge) and far below the ground, makes the engine compile it at load.
+func _warm_up_solid() -> void:
+	var b := WorldMeshBuilder.new()
+	b.quad(Vector3(0.0, 0.0, 0.0), Vector3(0.01, 0.0, 0.0), Vector3(0.01, 0.01, 0.0), Vector3(0.0, 0.01, 0.0),
+			Color.WHITE, Vector2.ZERO)
+	var mi := MeshInstance3D.new()
+	mi.name = "WarmUpSolid"
+	mi.mesh = b.build()
+	mi.material_override = _dmg_solid_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-20000.0, -100.0, -20000.0), Vector3(40000.0, 1000.0, 40000.0))
+	mi.position = Vector3(0.0, -3000.0, 0.0)
+	add_child(mi)
 
 
 ## Building `id` is drawn by the damaged shader from its first hit on (once).
@@ -1373,12 +1497,12 @@ func _set_visual_holes(_instant: bool, a: PackedVector4Array, b: PackedVector4Ar
 			mat.set_shader_parameter(&"hole_count", n)
 
 
-## Sends changed holes to the shaders and the recorder, at most every third tick.
+## Sends changed holes to the shaders and the recorder, at most every fifth tick.
 func _flush_holes() -> void:
 	if not _hole_dirty:
 		return
 	var frame := Engine.get_physics_frames()
-	if frame - _hole_flush < 3:
+	if frame - _hole_flush < 5:
 		set_process(true)
 		return
 	_hole_flush = frame
@@ -1458,7 +1582,10 @@ func _grow_hole(id: int, aircraft: Aircraft, part: AircraftPart, box: AABB) -> v
 		_b_spall_n[id] += SPALL_CHUNKS
 		var v := part.lin_vel
 		building_spalled.emit(box.get_center(), v, _b_color[id])
+		var t0 := Time.get_ticks_usec()
 		_blow_out(id, part, v, box.get_center(), SPALL_CHUNKS)
+		if _profile:
+			_slow("spall", t0)
 
 
 ## The floors under a wreck lying on the roof give way: a shaft the size of
@@ -1560,32 +1687,41 @@ func _stand_up(id: int) -> void:
 				absf(basis.x.x) * half.x + absf(basis.y.x) * half.y + absf(basis.z.x) * half.z,
 				absf(basis.x.y) * half.x + absf(basis.y.y) * half.y + absf(basis.z.y) * half.z,
 				absf(basis.x.z) * half.x + absf(basis.y.z) * half.y + absf(basis.z.z) * half.z)
-		for a: int in nx:
-			for b: int in ny:
-				for c: int in nz:
-					var local := Vector3((float(a) + 0.5) / float(nx) - 0.5, (float(b) + 0.5) / float(ny) - 0.5,
-							(float(c) + 0.5) / float(nz) - 0.5) * size
-					var centre := xf.origin + basis * local
-					var box := AABB(centre - ext, ext * 2.0)
-					var gone := false
-					for h: AABB in holes:
-						if box.intersects(h):
-							gone = true
-							break
-					if not gone:
-						for p: AABB in keep:
-							if box.intersects(p):
-								gone = true
+		# Cells in a row along x that are all still there become one box:
+		# a few dozen shapes, not hundreds.
+		for b: int in ny:
+			for c: int in nz:
+				var run_from := -1
+				for a: int in nx + 1:
+					var ok := false
+					if a < nx:
+						var local := Vector3((float(a) + 0.5) / float(nx) - 0.5, (float(b) + 0.5) / float(ny) - 0.5,
+								(float(c) + 0.5) / float(nz) - 0.5) * size
+						var box := AABB(xf.origin + basis * local - ext, ext * 2.0)
+						ok = true
+						for h: AABB in holes:
+							if box.intersects(h):
+								ok = false
 								break
-					if gone:
-						continue
-					var shape := BoxShape3D.new()
-					shape.size = cs
-					var cshape := CollisionShape3D.new()
-					cshape.shape = shape
-					cshape.transform = Transform3D(basis, centre)
-					body.add_child(cshape)
-					shapes += 1
+						if ok:
+							for p: AABB in keep:
+								if box.intersects(p):
+									ok = false
+									break
+					if ok and run_from < 0:
+						run_from = a
+					elif not ok and run_from >= 0:
+						var n := a - run_from
+						var mid := Vector3((float(run_from) + float(n) * 0.5) / float(nx) - 0.5,
+								(float(b) + 0.5) / float(ny) - 0.5, (float(c) + 0.5) / float(nz) - 0.5) * size
+						var shape := BoxShape3D.new()
+						shape.size = Vector3(cs.x * float(n), cs.y, cs.z)
+						var cshape := CollisionShape3D.new()
+						cshape.shape = shape
+						cshape.transform = Transform3D(basis, xf.origin + basis * mid)
+						body.add_child(cshape)
+						shapes += 1
+						run_from = -1
 	if shapes == 0:
 		body.queue_free()
 	else:
@@ -1600,17 +1736,47 @@ func _stand_up(id: int) -> void:
 		support_lost.emit(wake)
 
 
+## Runs the next few queued pieces of a collapse.
+func _pump_jobs() -> void:
+	var n := 0
+	while n < JOBS_PER_TICK and _job_next < _jobs.size():
+		var job: Array = _jobs[_job_next]
+		_jobs[_job_next] = null
+		_job_next += 1
+		n += 1
+		match int(job[0]):
+			JOB_SOLID:
+				_solid_now(job[1], job[2], job[3], job[4], job[5])
+			JOB_BLOCK:
+				rubble.spawn(job[1], job[2], job[3], job[4], job[5], job[6], false, true, job[7])
+			JOB_HIDE:
+				_hide_building(false, int(job[1]))
+				if record.is_valid():
+					record.call(_hide_building.bind(int(job[1])))
+			JOB_FINISH:
+				var heap := job[1] as StaticBody3D
+				if heap != null and is_instance_valid(heap) and heap.get_child_count() == 0:
+					heap.queue_free()
+	if _job_next >= _jobs.size():
+		_jobs.clear()
+		_job_next = 0
+
+
 ## Counts quiet ticks for breached buildings and stands them up again.
 func _physics_process(_delta: float) -> void:
+	_pump_jobs()
 	for id: int in _breached.keys():
 		if _touched.has(id):
 			_b_quiet[id] = 0
 		else:
 			_b_quiet[id] += 1
 			if _b_quiet[id] >= QUIET_TICKS and _b_state[id] == 1:
+				var t0 := Time.get_ticks_usec()
 				_stand_up(id)
+				if _profile:
+					_slow("stand_up", t0)
 	_touched.clear()
-	if _breached.is_empty():
+	if _breached.is_empty() and _jobs.is_empty():
 		set_physics_process(false)
 
 

@@ -456,7 +456,9 @@ built is marked *(planned)*.
     than 3 m/s within 6 m (`_physics_process`), `_stand_up` gives it back a
     `Standing<id>` StaticBody3D of box cells (6 m, at most 100 per box,
     from the original volumes) minus every cell touching a hole or a part
-    of the wreck: state 3, standing, solid, with the hole through it. A
+    of the wreck, a row of neighbouring cells along x being one box shape
+    (a few dozen shapes, not hundreds): state 3, standing, solid, with the
+    hole through it. A
     fast part meeting it again breaches it again (state 1). A wreck lying
     on a roof (weight over contact area above 3 % of the crush pressure)
     cuts a shaft its footprint wide through all the floors (`_cave_in`).
@@ -469,6 +471,28 @@ built is marked *(planned)*.
     not. Not modelled: floors and walls inside (the shell is hollow), the
     crush force dropping where a hole already is (a second pass through
     the same tunnel meets the full pressure again).
+  - A collapse must not change what the building looks like, and must not
+    cost a tick. The facade shader fits a new window grid to every box, so a
+    piece cut anywhere turned into a different building (big square
+    windows on a slab floating over the wreck, a stump with another window
+    pattern). `_facade` repeats the shader's rules (window columns
+    `round(width / (style width x 0.9..1.3))`, floors `round(height / 3.0..3.6)`)
+    and `_break_up` cuts the falling blocks and the stump columns along
+    whole window columns and whole floors (`_runs`), blocks full storey
+    high (the old thin slabs squashed the windows to one row), 3 % smaller
+    than their cell; the ground-floor band is kept by custom data alpha 2
+    (a piece with the band shows it at any height). The lit/dark window
+    pattern is still re-drawn per piece. Nothing a collapse is made of is
+    created in the tick it happens: ~400 blocks, stump columns, mound
+    pieces and their colliders are queued (`_jobs`) and made 24 a tick
+    (`_pump_jobs`), the building itself is hidden once they are in place.
+    `CRASHLAB_PROFILE=1` prints the slow stages of the damage code and the
+    slowest ticks of `smoke_obstacles.gd` (a tick of the building hit costs
+    9-10 ms on the build machine: most of it the crash itself and Jolt
+    stepping the rubble). The airport's damaged shader is compiled at load
+    by a tiny always-visible quad (`_warm_up_solid`), not when a structure
+    is first hit; every one-shot sound is loaded at start. A broken
+    block keeps 55 % of its pieces, fewer the fuller the pool is.
   - Demolition (`RubblePool`, 64 / 112 / 160 bodies by quality, one
     MultiMesh drawn with the building shader). A building that has lost
     its section (`WorldDamage._break_up`) comes apart where it was hit. The breach

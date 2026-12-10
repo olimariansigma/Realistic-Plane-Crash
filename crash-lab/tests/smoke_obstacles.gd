@@ -48,6 +48,10 @@ var _slides: Array[float] = []
 var _recorder: CrashRecorder
 var _collapse_note := ""
 var _rubble_before := 0
+## CRASHLAB_PROFILE=1: the slowest ticks (each tick runs back to back here, so
+## the gap between two calls is what the tick cost), with what was going on.
+var _last_us := 0
+var _ticks_ms: Array = []
 
 
 func _physics_process(dt: float) -> bool:
@@ -60,6 +64,10 @@ func _physics_process(dt: float) -> bool:
 		_begin(0)
 		return false
 	_t += dt
+	var now_us := Time.get_ticks_usec()
+	if _last_us > 0 and OS.has_environment("CRASHLAB_PROFILE"):
+		_ticks_ms.append([float(now_us - _last_us) / 1000.0, _scenario + 1, _t])
+	_last_us = now_us
 	for part: AircraftPart in _aircraft.parts:
 		var p := part.xf.origin
 		if not (is_finite(p.x) and is_finite(p.y) and is_finite(p.z)):
@@ -191,6 +199,10 @@ func _physics_process(dt: float) -> bool:
 				if nose < TUG.x - 12.0:
 					return _fail("a tug stopped a taxiing aircraft like a wall (root at x %.0f)" % nose)
 				_summary.append("tug: %d vehicle(s) knocked loose, %d joints" % [damage.vehicles_hit, broken])
+				if not _ticks_ms.is_empty():
+					_ticks_ms.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+					for k: int in mini(12, _ticks_ms.size()):
+						print("  slow tick %.1f ms in scenario %d at %.2f s" % [_ticks_ms[k][0], _ticks_ms[k][1], _ticks_ms[k][2]])
 				print("SMOKE PASS: %s | %s" % [_def.display_name, " | ".join(_summary)])
 				quit(0)
 				return true

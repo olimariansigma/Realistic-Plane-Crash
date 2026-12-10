@@ -356,6 +356,9 @@ func _shatter(i: int, dv: float) -> bool:
 	shattered.emit(xf.origin, size.length(), color)
 	var fragile := _fragile[i] == 1
 	var shoved := _shoved[i] == 1
+	# The fuller the pool, the more of a broken block is dust: hundreds of
+	# bodies piled and colliding is what costs a tick its milliseconds.
+	var keep := FRAGILE_KEEP * clampf(float(free_count()) / float(maxi(limit, 1)) * 2.5, 0.3, 1.0)
 	# Whatever was lying on it loses its support.
 	var top := AABB(xf.origin - size * 0.75, size * 1.5)
 	top.size.y += 3.0
@@ -380,7 +383,7 @@ func _shatter(i: int, dv: float) -> bool:
 				var kick := out * dv * _rng.randf_range(0.1, 0.25) + Vector3.UP * dv * 0.05
 				var spin := Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0))
 				var cut := piece * (1.0 - GAP) - Vector3.ONE * GAP
-				if not first and fragile and _rng.randf() > FRAGILE_KEEP:
+				if not first and fragile and _rng.randf() > keep:
 					continue
 				if first:
 					# The block itself becomes the first piece.

@@ -102,7 +102,8 @@ void fragment() {
 		} else if (st > 2.5 && st < 3.5) {
 			col = base * (0.92 + 0.08 * sin(u * 7.0));
 		} else {
-			float band = (v_info.w > 0.5 && H > 12.0) ? 4.5 : 0.0;
+			// Flag 2: a piece cut from a building keeps its ground-floor band whatever its height.
+			float band = (v_info.w > 0.5 && (H > 12.0 || v_info.w > 1.5)) ? 4.5 : 0.0;
 			float fh = mix(3.0, 3.6, fract(seed * 13.7));
 			float cwt = 1.7;
 			if (st > 0.5 && st < 1.5) { cwt = 3.0; }
