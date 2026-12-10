@@ -1,12 +1,15 @@
-// Holes punched in buildings by aircraft (WorldDamage): axis-aligned boxes in
-// world space, up to HOLES of them, with a ragged edge. A damaged building is
+// Holes punched in buildings by aircraft (WorldDamage): oriented boxes in
+// world space (one per part of the aircraft, in the part's own frame), up to HOLES of them, with a ragged edge. A damaged building is
 // drawn by a variant of its shader that discards what lies inside a hole and
 // shows the dark inside of the shell through it, so only the part that was hit
 // is gone and the rest stands.
 
-#define HOLES 48
+#define HOLES 64
 uniform vec4 hole_a[HOLES]; // centre xyz, edge roughness (m)
 uniform vec4 hole_b[HOLES]; // half extents xyz
+uniform vec4 hole_x[HOLES]; // the box's axes in the world
+uniform vec4 hole_y[HOLES];
+uniform vec4 hole_z[HOLES];
 uniform int hole_count = 0;
 
 float hole_hash(vec3 p) {
@@ -33,7 +36,8 @@ float hole_dist(vec3 p) {
 	float rough = 0.0;
 	for (int i = 0; i < HOLES; i++) {
 		if (i >= hole_count) { break; }
-		vec3 q = abs(p - hole_a[i].xyz) - hole_b[i].xyz;
+		vec3 rel = p - hole_a[i].xyz;
+		vec3 q = abs(vec3(dot(rel, hole_x[i].xyz), dot(rel, hole_y[i].xyz), dot(rel, hole_z[i].xyz))) - hole_b[i].xyz;
 		float di = length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
 		if (di < d) {
 			d = di;

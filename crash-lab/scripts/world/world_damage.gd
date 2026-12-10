@@ -59,13 +59,17 @@ const CRUSH_SHED := 0.6e5
 ## whole; now only kept as the figure the absorbed-energy statistic is read
 ## against. A building falls by losing its section (LOSS_COLLAPSE).
 const COLLAPSE_ENERGY := 1500.0
-## Local damage. A hole grows by merging the swept box of a part group
-## (grown by HOLE_MARGIN) and starts a new box when that would more than
-## triple its volume; a shader holds HOLE_SLOTS of them at once.
-const HOLE_SLOTS := 48
-const HOLE_MARGIN := 0.9
-const HOLE_RAGGED := 0.7
-const HOLES_PER_BUILDING := 10
+## Local damage. Each part inside a building cuts a box (see `_grow_hole`),
+## its hull plus HOLE_MARGIN, stretched along its travel; a shader holds
+## HOLE_SLOTS of them at once, a building at most HOLES_PER_BUILDING.
+const HOLE_SLOTS := 64
+const HOLE_MARGIN := 0.45
+const HOLE_RAGGED := 0.45
+const HOLES_PER_BUILDING := 28
+## A part that has turned this much (cosine of the angle) or gone this far
+## (m) since its box started cuts a new one.
+const HOLE_TURN := 0.93
+const HOLE_RUN := 14.0
 ## A storey whose remaining solid section falls below this share loses
 ## everything above it.
 const LOSS_COLLAPSE := 0.3
@@ -198,7 +202,15 @@ var _box_saved: Dictionary = {}
 # the key (building, part group) that keeps growing it.
 var _hole_a: PackedVector4Array = PackedVector4Array()
 var _hole_b: PackedVector4Array = PackedVector4Array()
+var _hole_x: PackedVector4Array = PackedVector4Array()
+var _hole_y: PackedVector4Array = PackedVector4Array()
+var _hole_z: PackedVector4Array = PackedVector4Array()
 var _hole_box: Array[AABB] = []
+var _hole_c: PackedVector3Array = PackedVector3Array()
+var _hole_h: PackedVector3Array = PackedVector3Array()
+var _hole_rot: Array[Basis] = []
+var _hole_p0: PackedVector3Array = PackedVector3Array()
+var _hole_b0: Array[Basis] = []
 var _hole_owner: PackedInt32Array = PackedInt32Array()
 var _hole_key: PackedInt32Array = PackedInt32Array()
 var _hole_count: int = 0
@@ -292,6 +304,16 @@ var vehicles_hit: int = 0
 func _init() -> void:
 	_hole_a.resize(HOLE_SLOTS)
 	_hole_b.resize(HOLE_SLOTS)
+	_hole_x.resize(HOLE_SLOTS)
+	_hole_y.resize(HOLE_SLOTS)
+	_hole_z.resize(HOLE_SLOTS)
+	_hole_c.resize(HOLE_SLOTS)
+	_hole_h.resize(HOLE_SLOTS)
+	_hole_p0.resize(HOLE_SLOTS)
+	_hole_rot.resize(HOLE_SLOTS)
+	_hole_rot.fill(Basis.IDENTITY)
+	_hole_b0.resize(HOLE_SLOTS)
+	_hole_b0.fill(Basis.IDENTITY)
 	_hole_owner.resize(HOLE_SLOTS)
 	_hole_owner.fill(-1)
 	_hole_key.resize(HOLE_SLOTS)
@@ -749,7 +771,7 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 		for i: int in n:
 			var part: AircraftPart = entries[i][0]
 			if Vector2(part.lin_vel.x, part.lin_vel.z).length() > QUIET_SPEED or absf(part.lin_vel.y) > ROOF_SPEED:
-				_grow_hole(id, aircraft, part, entries[i][1])
+				_grow_hole(id, part, entries[i][1])
 		# Has it lost the section that holds the rest up?
 		if _b_changed[id] == 1 and (Engine.get_physics_frames() + id) % 6 == 0:
 			_b_changed[id] = 0
@@ -1483,18 +1505,30 @@ func _hide_damaged(id: int) -> void:
 		_dmg_mm.set_instance_transform(j, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0.0, -3000.0, 0.0)))
 
 
-## Shader data for the holes (also what the replay writes back).
-func _set_visual_holes(_instant: bool, a: PackedVector4Array, b: PackedVector4Array, n: int) -> void:
+## Shader data for the holes (also what the replay writes back): per slot the
+## centre and roughness, the half extents and the three axes of its box.
+func _set_visual_holes(_instant: bool, a: PackedVector4Array, b: PackedVector4Array, x: PackedVector4Array,
+		y: PackedVector4Array, z: PackedVector4Array, n: int) -> void:
 	if a.size() < HOLE_SLOTS:
-		a = a.duplicate()
-		a.resize(HOLE_SLOTS)
-		b = b.duplicate()
-		b.resize(HOLE_SLOTS)
+		a = _padded(a)
+		b = _padded(b)
+		x = _padded(x)
+		y = _padded(y)
+		z = _padded(z)
 	for mat: ShaderMaterial in [_dmg_building_mat, _dmg_solid_mat]:
 		if mat != null:
 			mat.set_shader_parameter(&"hole_a", a)
 			mat.set_shader_parameter(&"hole_b", b)
+			mat.set_shader_parameter(&"hole_x", x)
+			mat.set_shader_parameter(&"hole_y", y)
+			mat.set_shader_parameter(&"hole_z", z)
 			mat.set_shader_parameter(&"hole_count", n)
+
+
+static func _padded(arr: PackedVector4Array) -> PackedVector4Array:
+	var out := arr.duplicate()
+	out.resize(HOLE_SLOTS)
+	return out
 
 
 ## Sends changed holes to the shaders and the recorder, at most every fifth tick.
@@ -1509,23 +1543,35 @@ func _flush_holes() -> void:
 	_hole_dirty = false
 	var a := _hole_a.duplicate()
 	var b := _hole_b.duplicate()
-	_set_visual_holes(false, a, b, _hole_count)
+	var x := _hole_x.duplicate()
+	var y := _hole_y.duplicate()
+	var z := _hole_z.duplicate()
+	_set_visual_holes(false, a, b, x, y, z, _hole_count)
 	if record.is_valid():
-		record.call(_set_visual_holes.bind(a, b, _hole_count))
+		record.call(_set_visual_holes.bind(a, b, x, y, z, _hole_count))
 
 
-func _set_hole(slot: int, box: AABB) -> void:
-	_hole_box[slot] = box
-	var c := box.get_center()
-	var h := box.size * 0.5
+## Hole `slot` is the box of half extents `h` at `c`, turned by `rot`.
+func _set_hole(slot: int, c: Vector3, rot: Basis, h: Vector3) -> void:
+	_hole_c[slot] = c
+	_hole_h[slot] = h
+	_hole_rot[slot] = rot
 	_hole_a[slot] = Vector4(c.x, c.y, c.z, HOLE_RAGGED)
 	_hole_b[slot] = Vector4(h.x, h.y, h.z, 0.0)
+	_hole_x[slot] = Vector4(rot.x.x, rot.x.y, rot.x.z, 0.0)
+	_hole_y[slot] = Vector4(rot.y.x, rot.y.y, rot.y.z, 0.0)
+	_hole_z[slot] = Vector4(rot.z.x, rot.z.y, rot.z.z, 0.0)
+	var ext := Vector3(
+			absf(rot.x.x) * h.x + absf(rot.y.x) * h.y + absf(rot.z.x) * h.z,
+			absf(rot.x.y) * h.x + absf(rot.y.y) * h.y + absf(rot.z.y) * h.z,
+			absf(rot.x.z) * h.x + absf(rot.y.z) * h.y + absf(rot.z.z) * h.z)
+	_hole_box[slot] = AABB(c - ext, ext * 2.0)
 	_hole_dirty = true
 
 
-## A free hole slot for building `id` (the oldest one is taken over when
-## all are in use).
-func _new_hole(id: int, key: int, box: AABB) -> int:
+## A hole slot for building `id` (the oldest one is taken over when all are
+## in use); `p0` and `rot0` are where and how the part it follows entered.
+func _new_hole(id: int, key: int, c: Vector3, rot: Basis, h: Vector3, p0: Vector3, rot0: Basis) -> int:
 	var slot := _hole_count
 	if _hole_count < HOLE_SLOTS:
 		_hole_count += 1
@@ -1535,45 +1581,77 @@ func _new_hole(id: int, key: int, box: AABB) -> int:
 	_hole_owner[slot] = id
 	_hole_key[slot] = key
 	_hole_keys[key] = slot
+	_hole_p0[slot] = p0
+	_hole_b0[slot] = rot0
 	var list: PackedInt32Array = _b_holes[id]
 	list.append(slot)
 	_b_holes[id] = list
-	_set_hole(slot, box)
+	_set_hole(slot, c, rot, h)
 	return slot
 
 
-## Part group of `part`: its kind and which side of the aircraft it is on, so
-## fuselage sections, each wing, each tail surface and the engines cut their
-## own holes (a wing is a slot, the fuselage a tunnel).
-func _part_group(part: AircraftPart, aircraft: Aircraft) -> int:
-	var side := 0
-	if (part.xf.origin - aircraft.root_part.xf.origin).dot(aircraft.root_part.xf.basis.x) > 0.0:
-		side = 1
-	return int(part.def.kind) * 2 + side
+## True if point `p` is inside hole `slot`.
+func _hole_has_point(slot: int, p: Vector3) -> bool:
+	var rot: Basis = _hole_rot[slot]
+	var d := p - _hole_c[slot]
+	var h := _hole_h[slot]
+	return absf(d.dot(rot.x)) <= h.x and absf(d.dot(rot.y)) <= h.y and absf(d.dot(rot.z)) <= h.z
 
 
-## `part` (world box `box`) is inside building `id`: the hole its group cuts
-## grows to hold it, rubble comes off the new edge.
-func _grow_hole(id: int, aircraft: Aircraft, part: AircraftPart, box: AABB) -> void:
-	var vis := box.grow(HOLE_MARGIN).intersection(_b_aabb[id].grow(0.3))
-	if vis.size.x <= 0.0 or vis.size.y <= 0.0 or vis.size.z <= 0.0:
-		return
-	var key := id * 16 + _part_group(part, aircraft)
+## True if the axis-aligned box of half extents `ext` at `centre` touches hole
+## `slot` grown by `grow` (separating axes of the hole's box only).
+func _hole_hits(slot: int, centre: Vector3, ext: Vector3, grow: float) -> bool:
+	var rot: Basis = _hole_rot[slot]
+	var d := centre - _hole_c[slot]
+	var h := _hole_h[slot] + Vector3.ONE * grow
+	var e := Vector3(
+			absf(rot.x.x) * ext.x + absf(rot.x.y) * ext.y + absf(rot.x.z) * ext.z,
+			absf(rot.y.x) * ext.x + absf(rot.y.y) * ext.y + absf(rot.y.z) * ext.z,
+			absf(rot.z.x) * ext.x + absf(rot.z.y) * ext.y + absf(rot.z.z) * ext.z)
+	return absf(d.dot(rot.x)) <= h.x + e.x and absf(d.dot(rot.y)) <= h.y + e.y and absf(d.dot(rot.z)) <= h.z + e.z
+
+
+## `part` (world box `box`) is inside building `id`: the box it cuts follows
+## it. Each part cuts its own, in its own frame, so a fuselage section cuts a
+## tunnel its own size and a wing a thin slot, however the aircraft is
+## pitched or banked (boxes along the world axes grew to many times the
+## aircraft's size when it came in at a slant). The box is stretched along
+## the part's travel since it entered; a new one starts when the part has
+## turned or gone on for HOLE_RUN. Rubble comes off as it goes further in.
+func _grow_hole(id: int, part: AircraftPart, box: AABB) -> void:
+	var rot := part.xf.basis.orthonormalized()
+	var local := part.hull_aabb.size * 0.5
+	if part.def.kind in [PartDef.Kind.WING, PartDef.Kind.STABILIZER, PartDef.Kind.FIN]:
+		# Plates: the hull box is several times thicker than the panel.
+		var axis := local.min_axis_index()
+		var mid := local.x + local.y + local.z - local[axis] - local[local.max_axis_index()]
+		local[axis] = minf(local[axis], 0.25 * mid)
+	var centre := part.xf * part.hull_aabb.get_center()
+	var key := id * 64 + part.index
 	var slot: int = _hole_keys.get(key, -1)
 	if slot >= 0 and (_hole_owner[slot] != id or _hole_key[slot] != key):
 		slot = -1
-	if slot < 0:
-		_new_hole(id, key, vis)
+	var fresh := slot < 0
+	if slot >= 0:
+		var b0: Basis = _hole_b0[slot]
+		var turn := (b0.x.dot(rot.x) + b0.y.dot(rot.y) + b0.z.dot(rot.z) - 1.0) * 0.5
+		fresh = turn < HOLE_TURN or centre.distance_to(_hole_p0[slot]) > HOLE_RUN
+	if fresh and building_holes(id) >= HOLES_PER_BUILDING:
+		fresh = false
+		if slot < 0:
+			return
+	var half := local + Vector3.ONE * HOLE_MARGIN
+	if fresh:
+		_new_hole(id, key, centre, rot, half, centre, rot)
 		_b_changed[id] = 1
 	else:
-		var old := _hole_box[slot]
-		var merged := old.merge(vis)
-		if merged.get_volume() > 3.0 * maxf(old.get_volume(), vis.get_volume()) \
-				and building_holes(id) < HOLES_PER_BUILDING:
-			_new_hole(id, key, vis)
-			_b_changed[id] = 1
-		elif merged.size.distance_to(old.size) > 0.25 or merged.position.distance_to(old.position) > 0.25:
-			_set_hole(slot, merged)
+		var b0: Basis = _hole_b0[slot]
+		var p0: Vector3 = _hole_p0[slot]
+		var travel := b0.transposed() * (centre - p0)
+		var h := half + travel.abs() * 0.5
+		var c := (p0 + centre) * 0.5
+		if h.distance_to(_hole_h[slot]) > 0.2 or c.distance_to(_hole_c[slot]) > 0.2:
+			_set_hole(slot, c, b0, h)
 			_b_changed[id] = 1
 	# Rubble thrown off as the aircraft goes further in.
 	var reach := box.get_center().distance_to(_b_hit_at[id])
@@ -1596,7 +1674,7 @@ func _cave_in(id: int, part: AircraftPart, wreck: AABB) -> void:
 	var shaft := AABB(Vector3(wreck.position.x - 1.5, bounds.position.y - 0.5, wreck.position.z - 1.5),
 			Vector3(wreck.size.x + 3.0, bounds.size.y + 1.0, wreck.size.z + 3.0)).intersection(bounds.grow(0.3))
 	if shaft.size.x > 0.0 and shaft.size.z > 0.0:
-		_new_hole(id, id * 16 + 15, shaft)
+		_new_hole(id, id * 64 + 63, shaft.get_center(), Basis.IDENTITY, shaft.size * 0.5, shaft.get_center(), Basis.IDENTITY)
 		_b_changed[id] = 1
 	_flush_holes()
 
@@ -1605,16 +1683,15 @@ func _cave_in(id: int, part: AircraftPart, wreck: AABB) -> void:
 ## 1 - LOSS_COLLAPSE of itself to holes (everything above it has nothing
 ## to stand on), or INF if none has.
 func _section_lost(id: int) -> float:
-	var holes: Array[AABB] = []
+	var slots: Array[int] = []
 	var y0 := INF
 	var y1 := -INF
 	for slot: int in (_b_holes[id] as PackedInt32Array):
 		if _hole_owner[slot] == id:
-			var h := _hole_box[slot]
-			holes.append(h)
-			y0 = minf(y0, h.position.y)
-			y1 = maxf(y1, h.end.y)
-	if holes.is_empty():
+			slots.append(slot)
+			y0 = minf(y0, _hole_box[slot].position.y)
+			y1 = maxf(y1, _hole_box[slot].end.y)
+	if slots.is_empty():
 		return INF
 	var solids := _solid_of(id)
 	var base := _b_aabb[id].position.y
@@ -1631,8 +1708,8 @@ func _section_lost(id: int) -> float:
 							b.position.z + (float(k) + 0.5) * 0.25 * b.size.z)
 					total += 1
 					var inside := false
-					for h: AABB in holes:
-						if h.has_point(p):
+					for slot: int in slots:
+						if _hole_has_point(slot, p):
 							inside = true
 							break
 					if not inside:
@@ -1655,10 +1732,12 @@ func _free_cells(id: int) -> void:
 ## in cells with none where a hole (or a part of the wreck) is.
 func _stand_up(id: int) -> void:
 	_breached.erase(id)
-	var holes: Array[AABB] = []
+	var holes: Array[int] = []
+	var wake_boxes: Array[AABB] = []
 	for slot: int in (_b_holes[id] as PackedInt32Array):
 		if _hole_owner[slot] == id:
-			holes.append(_hole_box[slot].grow(0.6))
+			holes.append(slot)
+			wake_boxes.append(_hole_box[slot].grow(1.0))
 	var keep: Array[AABB] = []
 	var ac: Aircraft = _last_aircraft.get_ref() if _last_aircraft != null else null
 	if ac != null:
@@ -1697,10 +1776,11 @@ func _stand_up(id: int) -> void:
 					if a < nx:
 						var local := Vector3((float(a) + 0.5) / float(nx) - 0.5, (float(b) + 0.5) / float(ny) - 0.5,
 								(float(c) + 0.5) / float(nz) - 0.5) * size
-						var box := AABB(xf.origin + basis * local - ext, ext * 2.0)
+						var cell_at := xf.origin + basis * local
+						var box := AABB(cell_at - ext, ext * 2.0)
 						ok = true
-						for h: AABB in holes:
-							if box.intersects(h):
+						for h: int in holes:
+							if _hole_hits(h, cell_at, ext, 0.6):
 								ok = false
 								break
 						if ok:
@@ -1728,8 +1808,8 @@ func _stand_up(id: int) -> void:
 		_b_cells[id] = body
 	_b_state[id] = 3
 	# What lay on the part that is gone falls.
-	for h: AABB in holes:
-		var wake := h.grow(1.0)
+	for h: AABB in wake_boxes:
+		var wake := h
 		wake.size.y += 4.0
 		if rubble != null:
 			rubble.wake_in(wake)
@@ -1812,7 +1892,8 @@ func reset_visuals() -> void:
 	if _dmg_mm != null:
 		for j: int in _dmg_next:
 			_dmg_mm.set_instance_transform(j, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0.0, -3000.0, 0.0)))
-	_set_visual_holes(false, PackedVector4Array(), PackedVector4Array(), 0)
+	_set_visual_holes(false, PackedVector4Array(), PackedVector4Array(), PackedVector4Array(),
+			PackedVector4Array(), PackedVector4Array(), 0)
 	if _boxes != null:
 		for k: int in _box_saved:
 			var saved: Array = _box_saved[k]

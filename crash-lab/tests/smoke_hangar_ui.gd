@@ -130,6 +130,13 @@ func _run() -> void:
 		return
 	settings.reset_defaults()
 	settings.save()
+	# The city start is a mode of its own, the altitude row hidden for it.
+	(ui.get_node("%StartMode5") as Button).pressed.emit()
+	if alt_box.visible or _modes.is_empty() or _modes[-1] != GameState.StartMode.CITY \
+			or (ui.get_node("%StartMode5") as Button).text != "Over the city":
+		_fail = "the Over the city start is missing or shows the altitude row"
+		_finish()
+		return
 
 	# Orbit: single-finger drag on free centre area, then pinch, then wheel.
 	var c := Vector2(640.0, 300.0)

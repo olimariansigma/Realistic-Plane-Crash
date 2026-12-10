@@ -308,7 +308,9 @@ built is marked *(planned)*.
   an orbit camera. Selecting a plane builds its meshes in per-frame slices, then
   swaps a physics-free display model in; LAUNCH only works once the plane on
   the turntable is the one selected. Start modes: Runway, In flight, Final
-  approach, Ditching and Custom altitude (level at cruise speed on the
+  approach, Ditching, Over the city (level at 40-120 m, at 1.4 x rotate
+  speed, 700 m before the city's near edge at a random point along its
+  front: a crash a few seconds in, different each time) and Custom altitude (level at cruise speed on the
   runway heading, 2.6 km out, at `Settings.start_altitude` metres above the
   ground, set with -1000/-100/+100/+1000 buttons shown under the modes
   while that start is selected; 10-12000 m, saved).
@@ -439,12 +441,17 @@ built is marked *(planned)*.
   - Local damage (`WorldDamage`, `shaders/building_holes.gdshaderinc`,
     `world_building_damaged.gdshader`, `world_solid_damaged.gdshader`). A
     breached building is not replaced by rubble; it gets holes. While
-    parts are inside it, each part group (kind x side: fuselage, each wing,
-    each tail surface, engines) grows an axis-aligned hole box that merges
-    the part's swept box plus 0.9 m (`_grow_hole`; a new box when merging
-    would triple the volume, 10 per building, 48 in the shader at once,
-    the oldest recycled). The shader of a hit building is swapped for its
-    damaged variant (a second MultiMesh of 640 instances for city boxes,
+    parts are inside it, each part cuts its own oriented box (`_grow_hole`):
+    its hull (a plate's thin side limited to a quarter of its middle one)
+    plus 0.45 m, in the part's own frame, stretched along the part's travel
+    since the box started, and a new box starts when the part has turned
+    (cosine under 0.93) or gone 14 m. A fuselage section cuts a tunnel its
+    own size and a wing a thin slot, however the aircraft is pitched or
+    banked; boxes along the world axes (one per part group) cut holes many
+    times the aircraft's size when it came in at a slant. 28 boxes per
+    building, 64 in the shader at once (the oldest recycled; position,
+    half extents and three axes per box). The shader of a hit building is
+    swapped for its damaged variant (a second MultiMesh of 640 instances for city boxes,
     the node's `material_override` for airport structures; both
     `cull_disabled`): a fragment inside a hole (box distance plus noise
     for a ragged edge) is discarded, the inside of the shell shows through

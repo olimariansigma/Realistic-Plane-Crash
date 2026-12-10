@@ -168,6 +168,19 @@ func _spawn(mode: GameState.StartMode) -> void:
 			aircraft.setup(def)
 			aircraft.set_initial_velocity(Vector3(0.0, 0.0, -def.v_cruise))
 			aircraft.configure_airborne(def.cruise_throttle)
+		GameState.StartMode.CITY:
+			# Level and low, 700 m before the city's near edge, heading into it
+			# at a random point along its front and a random height: a crash
+			# a few seconds from the start, different every time.
+			var rng := RandomNumberGenerator.new()
+			rng.randomize()
+			var x := WorldCity.ORIGIN.x + float(WorldCity.COLS) * WorldCity.PITCH * rng.randf_range(0.25, 0.75)
+			var h := rng.randf_range(40.0, 120.0)
+			aircraft.global_transform = Transform3D(Basis.IDENTITY,
+					Vector3(x, h + def.ground_clearance, WorldCity.ORIGIN.y + 700.0))
+			aircraft.setup(def)
+			aircraft.set_initial_velocity(Vector3(0.0, 0.0, -maxf(def.v_rotate * 1.4, def.v_cruise * 0.45)))
+			aircraft.configure_airborne(def.cruise_throttle)
 		GameState.StartMode.APPROACH:
 			# Three-degree glide path to the threshold, landing configuration.
 			var dist := 3800.0

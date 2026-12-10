@@ -24,7 +24,7 @@ func _process(delta: float) -> bool:
 		var game := GameState.instance()
 		game.selected_id = args[0] if args.size() > 0 else "abius_a320"
 		var mode: String = args[1] if args.size() > 1 else "runway"
-		game.start_mode = GameState.StartMode.AIRBORNE if mode in ["air", "dive", "crater", "city", "forest", "terminal", "tower"] else (
+		game.start_mode = GameState.StartMode.CITY if mode == "citystart" else GameState.StartMode.AIRBORNE if mode in ["air", "dive", "crater", "city", "forest", "terminal", "tower"] else (
 				GameState.StartMode.APPROACH if mode == "approach" else (
 				GameState.StartMode.DITCHING if mode == "lake" else GameState.StartMode.RUNWAY))
 		_seconds = float(args[2]) if args.size() > 2 else 1.0

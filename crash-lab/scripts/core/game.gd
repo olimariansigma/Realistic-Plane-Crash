@@ -11,12 +11,12 @@ extends Node
 ## and failed to load aircraft on phones, and its races were not reproducible
 ## enough to fix with confidence.
 
-enum StartMode { RUNWAY, AIRBORNE, APPROACH, DITCHING, ALTITUDE }
+enum StartMode { RUNWAY, AIRBORNE, APPROACH, DITCHING, ALTITUDE, CITY }
 
 const AIRCRAFT_DIR := "res://data/aircraft/"
 const FLIGHT_SCENE := "res://scenes/flight/flight.tscn"
 const HANGAR_SCENE := "res://scenes/hangar/hangar.tscn"
-const START_MODE_NAMES: Array[String] = ["Runway", "In flight", "Final approach", "Ditching", "Custom altitude"]
+const START_MODE_NAMES: Array[String] = ["Runway", "In flight", "Final approach", "Ditching", "Custom altitude", "Over the city"]
 ## Mesh generation time per frame while loading (microseconds).
 const MESH_BUDGET_USEC := 7000
 
