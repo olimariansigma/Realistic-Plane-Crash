@@ -90,6 +90,10 @@ func _physics_process(dt: float) -> bool:
 				_collapse_note = "building hit: %s, %d holes, %d/%d joints, root %.0f -> %.0f m/s, %.0f m in" % [
 						"top fell" if damage.building_state(_target) == 2 else "hole, rest stands",
 						damage.building_holes(_target), broken, _aircraft.parts.size() - 1, _start_speed, speed, into]
+				if OS.has_environment("CRASHLAB_FIRST_ONLY"):
+					print("FIRST: ", _collapse_note, " | blocks ", damage.rubble.spawned_total)
+					quit(0)
+					return true
 			elif not _collapse_note.is_empty() and (damage.rubble.flying_count == 0 or _t > 30.0):
 				var rubble := damage.rubble
 				if rubble.spawned_total < 8:

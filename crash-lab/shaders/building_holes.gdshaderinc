@@ -49,3 +49,15 @@ float hole_dist(vec3 p) {
 	}
 	return d;
 }
+
+// True if `p` is inside any hole box (no ragged edge): the cheap test for
+// the floor slabs seen through an opening.
+bool hole_inside(vec3 p) {
+	for (int i = 0; i < HOLES; i++) {
+		if (i >= hole_count) { break; }
+		vec3 rel = p - hole_a[i].xyz;
+		vec3 q = abs(vec3(dot(rel, hole_x[i].xyz), dot(rel, hole_y[i].xyz), dot(rel, hole_z[i].xyz))) - hole_b[i].xyz;
+		if (max(q.x, max(q.y, q.z)) < 0.0) { return true; }
+	}
+	return false;
+}

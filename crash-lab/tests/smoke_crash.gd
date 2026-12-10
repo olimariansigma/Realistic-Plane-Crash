@@ -223,8 +223,14 @@ func _physics_process(dt: float) -> bool:
 					fred_peak = maxf(fred_peak, fred.peak_g[fred.worst_limb()])
 				if cabin.freds.size() > 0 and fred_peak < 8.0:
 					return _fail("dummies logged only %.1f g in a dive crash" % fred_peak)
-				_summary.append("%d seats peak %.0f g, %d FREDs peak %.0f g" % [
-						cabin.seats.size(), seat_peak, cabin.freds.size(), fred_peak])
+				var torn := 0
+				for seat: Seat in cabin.seats:
+					if seat.destroyed:
+						torn += 1
+				if cabin.seats.size() > 1 and torn < 1:
+					return _fail("a cruise-speed dive tore out none of %d seats" % cabin.seats.size())
+				_summary.append("%d seats peak %.0f g (%d torn out), %d FREDs peak %.0f g" % [
+						cabin.seats.size(), seat_peak, torn, cabin.freds.size(), fred_peak])
 				# Piece by piece: skin must have come off as separate chunks, and
 				# the wreck must not be left fully skinned or fully bare.
 				var skin_total := 0
@@ -285,6 +291,9 @@ func _check_replay() -> bool:
 		# Rewound to the start, the aircraft is back in the air, not in the wreck.
 		if nose.y < 20.0:
 			return _fail("replay rewind left the aircraft at y=%.1f" % nose.y)
+		for seat: Seat in _aircraft.cabin.seats:
+			if seat.mm_hidden:
+				return _fail("replay rewind left seat %s torn out" % seat.label)
 	if _replay_frames < 80:
 		return false
 	for part: AircraftPart in _aircraft.parts:

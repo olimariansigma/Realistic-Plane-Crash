@@ -14,6 +14,11 @@ varying vec4 v_info;
 varying vec3 v_base;
 #ifdef DAMAGED
 varying vec3 v_world;
+// The box itself (centre and its two horizontal axes), for the floors seen
+// through a hole.
+varying flat vec3 v_bc;
+varying flat vec3 v_bx;
+varying flat vec3 v_bz;
 #endif
 
 float hash21(vec2 p) {
@@ -37,9 +42,99 @@ void vertex() {
 	v_info = INSTANCE_CUSTOM;
 	v_base = COLOR.rgb;
 #ifdef DAMAGED
+	// The bottom face lies a hand over the pavement: seen from inside through
+	// a hole it would otherwise be hidden by the ground at the same height,
+	// and the interior drawn on it with it.
+	if (NORMAL.y < -0.5) {
+		VERTEX.y += 0.05 / sc.y;
+	}
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_bc = MODEL_MATRIX[3].xyz;
+	v_bx = normalize(MODEL_MATRIX[0].xyz);
+	v_bz = normalize(MODEL_MATRIX[2].xyz);
 #endif
 }
+
+#ifdef DAMAGED
+// Looking from `ro` through an opening at the far side `pf` of this box: the
+// first floor slab (a storey every `fhe` metres, the facade's own grid) the
+// ray meets inside the building, where no hole has cut it away. Returns
+// false if there is none. `down` is 1 when the ray meets its top side.
+bool interior_floor(vec3 ro, vec3 pf, out vec3 q, out float down, out float kk) {
+	q = pf;
+	down = 0.0;
+	kk = 0.0;
+	vec3 d = pf - ro;
+	float L = length(d);
+	if (L < 0.01) { return false; }
+	vec3 rd = d / L;
+	if (abs(rd.y) < 0.002) { return false; }
+	// Where the ray enters the box (box space, hole or not).
+	vec3 rel = ro - v_bc;
+	vec3 o = vec3(dot(rel, v_bx), rel.y, dot(rel, v_bz));
+	vec3 r = vec3(dot(rd, v_bx), rd.y, dot(rd, v_bz));
+	r = vec3(abs(r.x) < 1e-5 ? 1e-5 : r.x, r.y, abs(r.z) < 1e-5 ? 1e-5 : r.z);
+	vec3 hb = v_dims * 0.5;
+	vec3 t1 = (-hb - o) / r;
+	vec3 t2 = (hb - o) / r;
+	float te = max(max(min(t1.x, t2.x), min(t1.y, t2.y)), min(t1.z, t2.z));
+	te = max(te, 0.0);
+	// The storeys: the facade's own rules (see the wall branch of fragment()).
+	float H = v_dims.y;
+	float band = (v_info.w > 0.5 && (H > 12.0 || v_info.w > 1.5)) ? 4.5 : 0.0;
+	float fh = mix(3.0, 3.6, fract(v_info.y * 13.7));
+	float nfl = max(1.0, floor((H - band) / fh + 0.5));
+	float fhe = (H - band) / nfl;
+	float ymin = v_bc.y - H * 0.5;
+	float y0 = ymin + band;
+	float s = rd.y < 0.0 ? -1.0 : 1.0;
+	float kf = (ro.y + rd.y * te - y0) / fhe;
+	// k = -1 is the ground floor's own slab, just over the pavement (the
+	// pavement shows through a box's bottom face otherwise).
+	float kmin = band > 0.5 ? -1.0 : 0.0;
+	float k = clamp(s < 0.0 ? ceil(kf) - 1.0 : floor(kf) + 1.0, kmin, nfl - 1.0);
+	for (int i = 0; i < 8; i++) {
+		float yk = k < 0.0 ? ymin + 0.12 : y0 + k * fhe + (band > 0.5 ? 0.0 : 0.12);
+		float t = (yk - ro.y) / rd.y;
+		if (t > L) { break; }
+		if (t >= te) {
+			vec3 p = ro + rd * t;
+			if (!hole_inside(p) && hole_dist(p) >= 0.0) {
+				q = p;
+				down = s < 0.0 ? 1.0 : 0.0;
+				kk = k;
+				return true;
+			}
+		}
+		k += s;
+		if (k < kmin || k > nfl - 1.0) { break; }
+	}
+	return false;
+}
+
+// What a floor slab looks like from above (carpet, desks) or below
+// (ceiling, a few lamps), as the light it gives back; `lamp` is the share
+// that is a lit panel.
+vec3 slab_colour(vec3 q, float k, bool top, out float lamp) {
+	lamp = 0.0;
+	vec2 cell = q.xz / 3.0;
+	vec2 id = floor(cell);
+	vec2 f = fract(cell);
+	float h = hole_hash(vec3(id, k));
+	vec3 c;
+	if (top) {
+		c = mix(vec3(0.06, 0.065, 0.075), vec3(0.105, 0.105, 0.11), hole_hash(vec3(floor(q.xz * 1.5), k)));
+		float desk = step(0.18, f.x) * step(f.x, 0.8) * step(0.2, f.y) * step(f.y, 0.5) * step(0.45, h);
+		c = mix(c, vec3(0.12, 0.095, 0.075), desk);
+	} else {
+		c = vec3(0.12, 0.12, 0.115) * (0.8 + 0.4 * hole_hash(vec3(id, k + 7.0)));
+		float panel = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.7) * step(0.72, h);
+		lamp = panel;
+		c = mix(c, vec3(0.8, 0.75, 0.6), panel * 0.6);
+	}
+	return c;
+}
+#endif
 
 void fragment() {
 #ifdef DAMAGED
@@ -56,6 +151,7 @@ void fragment() {
 	float rough = 0.9;
 	float spec = 0.15;
 	vec3 emis = vec3(0.0);
+	float inwin = 0.0;
 	if (v_fac.w > 0.5) {
 		// ---- roof ----
 		float ru = v_fac.x;
@@ -165,6 +261,7 @@ void fragment() {
 			vec3 gl = glassc * mix(0.55, 1.0, edge);
 			float lit = step(hash21(id + seed * 57.0), 0.09) * win;
 			gl = mix(gl, vec3(0.9, 0.75, 0.5) * 0.6, lit * 0.8);
+			inwin = win * (1.0 - fade);
 			vec3 detail = mix(wall, gl, win);
 			vec3 avg = mix(base, glassc * 0.9, wfrac);
 			col = mix(detail, avg, fade);
@@ -209,16 +306,44 @@ void fragment() {
 	}
 #ifdef DAMAGED
 	if (inner) {
-		// The inside of the shell seen through a hole: dark, floor lines,
-		// lit near the opening.
-		float storey = v_world.y / 3.6;
-		float fl = 1.0 - smoothstep(0.0, 0.06, abs(fract(storey) - 0.5) - 0.44);
-		col = vec3(0.075, 0.07, 0.07) * (0.75 + 0.5 * hole_hash(vec3(floor(v_world.xz * 0.35), floor(storey))));
-		col += vec3(0.05) * fl;
-		col *= 1.0 + 1.6 * (1.0 - smoothstep(0.0, 7.0, hd));
+		// The inside of the shell seen through a hole. Lit by hand (no sun:
+		// the roof is over it): the floor slabs the facade's storeys imply
+		// (carpet, desks, ceilings with a few lamps), then the far wall with
+		// its windows as daylight. Brighter near the opening.
+		vec3 q;
+		float down;
+		float kk;
+		vec3 ro = CAMERA_POSITION_WORLD;
+		bool slab = interior_floor(ro, v_world, q, down, kk);
+		vec3 ic;
+		vec3 daylight = vec3(0.0);
+		float lamp = 0.0;
+		float hq = hd;
+		if (slab) {
+			hq = hole_dist(q);
+			ic = slab_colour(q, kk, down > 0.5, lamp);
+		} else if (v_fac.w > 0.5) {
+			// A roof seen from below, or the ground of the ground floor.
+			bool looking_down = ro.y > v_world.y;
+			ic = slab_colour(v_world, floor(v_world.y / 3.6), looking_down, lamp);
+		} else {
+			// The far wall: dark, with daylight in its windows.
+			float storey = v_world.y / 3.6;
+			float fl = 1.0 - smoothstep(0.0, 0.06, abs(fract(storey) - 0.5) - 0.44);
+			ic = vec3(0.06, 0.057, 0.055) * (0.75 + 0.5 * hole_hash(vec3(floor(v_world.xz * 0.35), floor(storey))));
+			ic += vec3(0.04) * fl;
+			daylight = vec3(0.34, 0.43, 0.54) * clamp(inwin, 0.0, 1.0);
+		}
+		float near_open = 1.0 - smoothstep(0.0, 9.0, hq);
+		vec3 glow = ic * (0.4 + 1.2 * near_open) + daylight;
+		// Fires inside, or at least embers: the dark flickers orange by the opening.
+		float flick = 0.6 + 0.4 * sin(TIME * 7.0 + hole_hash(floor(q * 0.5)) * 40.0);
+		glow += vec3(0.4, 0.13, 0.03) * 0.22 * near_open * near_open * flick * (slab ? 1.0 : 0.5);
+		glow += vec3(0.8, 0.75, 0.6) * lamp * 0.2;
+		col = vec3(0.0);
+		emis = glow;
 		rough = 1.0;
 		spec = 0.0;
-		emis = vec3(0.0);
 	} else {
 		// Broken, scorched edge around the hole.
 		col *= mix(0.2, 1.0, smoothstep(0.0, 1.8, hd));

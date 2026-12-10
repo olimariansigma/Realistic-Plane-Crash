@@ -74,6 +74,7 @@ func setup(target: Aircraft, quality: int, max_debris: int) -> void:
 	_q_vel.resize(QUEUE_SIZE)
 	_q_kick.resize(QUEUE_SIZE)
 	aircraft.piece_shed.connect(_on_piece_shed)
+	aircraft.seats_destroyed.connect(_on_seats_destroyed)
 	debris = DebrisPool.new()
 	debris.name = "Debris"
 	add_child(debris)
@@ -173,6 +174,13 @@ func _on_piece_shed(part: AircraftPart, piece: SkinPiece, node: MeshInstance3D, 
 	_q_vel[slot] = part.velocity_at(part.xf * piece.center)
 	_q_kick[slot] = kick
 	_queued += 1
+
+
+## A seat torn from the floor flies off in bits: frame, cushion, belt buckle.
+func _on_seats_destroyed(part: AircraftPart, spots: PackedVector3Array) -> void:
+	for local: Vector3 in spots:
+		var at := part.xf * local
+		debris.spawn_burst(at, part.velocity_at(at), 3.5, 3, Color(0.22, 0.24, 0.3))
 
 
 func _release_chunks() -> void:

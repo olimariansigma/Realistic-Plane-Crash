@@ -76,6 +76,12 @@ const LOSS_COLLAPSE := 0.3
 const STOREY := 3.6
 ## New rubble every this many metres the aircraft goes on into a building,
 ## at most SPALL_MAX pieces for one building.
+## Rubble keeps falling out of a hole for a while after the hit: the first
+## piece DRIP_FIRST seconds after it, then each gap DRIP_GAP longer than the
+## one before, DRIP_MAX pieces per building (about two minutes).
+const DRIP_FIRST := 0.4
+const DRIP_GAP := 0.2
+const DRIP_MAX := 26
 const SPALL_STEP := 4.0
 const SPALL_CHUNKS := 4
 const SPALL_MAX := 40
@@ -192,6 +198,10 @@ var _b_dmg: Array = []
 var _b_dmg_shown: PackedByteArray = PackedByteArray()
 var _b_spall_at: PackedFloat32Array = PackedFloat32Array()
 var _b_spall_n: PackedInt32Array = PackedInt32Array()
+## Pieces dropped out of each building's holes so far, and the physics frame
+## the next one is due, for the buildings that are still dripping.
+var _b_drip_n: PackedInt32Array = PackedInt32Array()
+var _dripping: Dictionary = {}
 var _b_changed: PackedByteArray = PackedByteArray()
 var _b_top: float = 0.0
 var _boxes: MultiMesh
@@ -270,7 +280,13 @@ const SHADOWED := 0.2
 ## Falling through floors: share of the crush pressure, and the sink rate
 ## below which nothing holds the wreck up.
 const ROOF_SHARE := 0.5
-const ROOF_SPEED := 4.0
+## Sink rate above which intact floors slow a falling wreck. It was 4 m/s,
+## which made it the speed the wreck fell at ("slow motion"): a free fall
+## through a tower is far quicker than that.
+const ROOF_SPEED := 12.0
+## A part moving up or down faster than this inside a building cuts its own
+## hole as it goes (the tunnel it falls through).
+const HOLE_VY := 4.0
 ## A roof gives way under a wreck lying on it once the weight per square
 ## metre of contact passes this share of the building's crush pressure
 ## (concrete ~1.1 t/m^2, glass ~460 kg/m^2, sheds ~180 kg/m^2: several
@@ -362,6 +378,7 @@ func add_building(boxes: PackedInt32Array, bodies: Array, bounds: AABB, pressure
 	_b_dmg_shown.append(0)
 	_b_spall_at.append(0.0)
 	_b_spall_n.append(0)
+	_b_drip_n.append(0)
 	_b_changed.append(0)
 	_b_top = maxf(_b_top, bounds.end.y)
 	_grid_insert(_b_grid, bounds, BUILDING_CELL, id)
@@ -680,12 +697,14 @@ func _blow_out(id: int, part: AircraftPart, v: Vector3, at: Vector3, count: int 
 	if rubble == null or part == null:
 		return
 	var pbox := _world_aabb(part).grow(0.5)
-	var parts: Array[AABB] = [pbox]
+	var parts := _aircraft_boxes()
+	parts.append(pbox)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = id * 31 + 7 + _b_spall_n[id] * 977
 	var speed := v.length()
 	var dir := v / maxf(speed, 0.1)
 	var r := pbox.size.length() * 0.5 + 1.0
+	var face := _entry_normal(id)
 	var col := _b_color[id].lerp(Color(0.42, 0.4, 0.37), 0.3)
 	for n: int in count:
 		var off := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.6, 1.0), rng.randf_range(-1.0, 1.0))
@@ -699,9 +718,31 @@ func _blow_out(id: int, part: AircraftPart, v: Vector3, at: Vector3, count: int 
 		var basis := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU))
 		if not _clear_of(parts, basis, size, p):
 			continue
-		var vel := v * rng.randf_range(0.3, 0.6) + off * rng.randf_range(2.0, 8.0) + Vector3.UP * rng.randf_range(1.0, 5.0)
+		# Out of the opening and down the facade: most of the aircraft's own
+		# speed went into the building, not into what it knocked loose.
+		var vel := v * rng.randf_range(0.04, 0.15) + face * rng.randf_range(3.0, 9.0) + off * rng.randf_range(1.0, 5.0) + Vector3.UP * rng.randf_range(0.5, 4.0)
+		if count == BREACH_CHUNKS and n % 2 == 0:
+			# Half of the first burst is carried in with the aircraft.
+			vel = v * rng.randf_range(0.3, 0.6) + off * rng.randf_range(2.0, 8.0) + Vector3.UP * rng.randf_range(1.0, 5.0)
 		var spin := Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
 		rubble.spawn(Transform3D(basis, p), size, vel, spin, col, Color(RubblePool.STYLE_RUBBLE, rng.randf(), 0.0, 0.0))
+
+
+## Outward direction of the face of building `id` the aircraft went in
+## through (the nearest side face or roof to the point it first hit).
+func _entry_normal(id: int) -> Vector3:
+	var b := _b_aabb[id]
+	var p: Vector3 = _b_hit_at[id]
+	var best := Vector3.UP
+	var d := b.end.y - p.y
+	var sides := [
+		[p.x - b.position.x, Vector3.LEFT], [b.end.x - p.x, Vector3.RIGHT],
+		[p.z - b.position.z, Vector3.FORWARD], [b.end.z - p.z, Vector3.BACK]]
+	for side: Array in sides:
+		if side[0] < d:
+			d = side[0]
+			best = side[1]
+	return best
 
 
 ## Crushing resistance on the parts inside building `id`. Each part meets
@@ -723,7 +764,10 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 			var roof := _overlap(id, box)
 			var roof_share := _overlap_total / maxf(box.get_volume(), 1.0e-3)
 			if roof_share > 0.0:
-				var fv := _b_pressure[id] * ROOF_SHARE * _frontal_area(part, Vector3.DOWN) * clampf(roof_share * 3.0, 0.0, 1.0) / maxf(float(_part_share.get(part, 1.0)), 1.0)
+				# Only the floor still under the part resists: in a shaft it
+				# has cut itself (or a cave-in's) there is nothing to break.
+				var cover := _floor_cover(id, box)
+				var fv := _b_pressure[id] * ROOF_SHARE * _frontal_area(part, Vector3.DOWN) * clampf(roof_share * 3.0, 0.0, 1.0) * cover / maxf(float(_part_share.get(part, 1.0)), 1.0)
 				fv = minf(fv, 0.5 * part.mass * -vy / dt)
 				var at_v := roof.get_center()
 				part.push_force(Vector3.UP * fv, at_v)
@@ -770,7 +814,7 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 	if _b_state[id] == 1:
 		for i: int in n:
 			var part: AircraftPart = entries[i][0]
-			if Vector2(part.lin_vel.x, part.lin_vel.z).length() > QUIET_SPEED or absf(part.lin_vel.y) > ROOF_SPEED:
+			if Vector2(part.lin_vel.x, part.lin_vel.z).length() > QUIET_SPEED or absf(part.lin_vel.y) > HOLE_VY:
 				_grow_hole(id, part, entries[i][1])
 		# Has it lost the section that holds the rest up?
 		if _b_changed[id] == 1 and (Engine.get_physics_frames() + id) % 6 == 0:
@@ -781,6 +825,26 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 				_slow("section_lost", t0)
 			if lost < INF:
 				_collapse(id, aircraft, lost)
+
+
+## Share (0.1 .. 1) of the floor under `box` that is still there: four
+## points just below it, each missing from every hole of building `id` counts
+## as floor. A wreck falling through the tunnel it cut meets none; one that
+## has just dropped onto a roof meets all of it. Never quite zero, a shaft's
+## floors below the cut are still rubble.
+func _floor_cover(id: int, box: AABB) -> float:
+	var y := box.position.y - 0.35
+	var open := 0
+	var list: PackedInt32Array = _b_holes[id]
+	for k: int in 4:
+		var p := Vector3(
+				box.position.x + box.size.x * (0.25 if k % 2 == 0 else 0.75), y,
+				box.position.z + box.size.z * (0.25 if k < 2 else 0.75))
+		for slot: int in list:
+			if _hole_owner[slot] == id and _hole_has_point(slot, p):
+				open += 1
+				break
+	return maxf(1.0 - float(open) * 0.25, 0.1)
 
 
 ## Building `id`'s solid volumes as world boxes (see `_b_solid`).
@@ -1587,6 +1651,9 @@ func _new_hole(id: int, key: int, c: Vector3, rot: Basis, h: Vector3, p0: Vector
 	list.append(slot)
 	_b_holes[id] = list
 	_set_hole(slot, c, rot, h)
+	if not _dripping.has(id) and _b_drip_n[id] < DRIP_MAX:
+		_dripping[id] = Engine.get_physics_frames() + int(DRIP_FIRST * 60.0)
+		set_physics_process(true)
 	return slot
 
 
@@ -1661,7 +1728,7 @@ func _grow_hole(id: int, part: AircraftPart, box: AABB) -> void:
 		var v := part.lin_vel
 		building_spalled.emit(box.get_center(), v, _b_color[id])
 		var t0 := Time.get_ticks_usec()
-		_blow_out(id, part, v, box.get_center(), SPALL_CHUNKS)
+		_blow_out(id, part, v, _b_hit_at[id], SPALL_CHUNKS)
 		if _profile:
 			_slow("spall", t0)
 
@@ -1726,6 +1793,82 @@ func _free_cells(id: int) -> void:
 		body.collision_layer = 0
 		body.queue_free()
 	_b_cells[id] = null
+
+
+## A broken building keeps shedding: every few moments a lump of facade or
+## floor drops out of one of its openings, less and less often, and falls down
+## the outside. Without it the hole looked like a clean cut and the fire
+## inside burned in silence.
+func _drip() -> void:
+	var frame := Engine.get_physics_frames()
+	for id: int in _dripping.keys():
+		if frame < int(_dripping[id]):
+			continue
+		var n := _b_drip_n[id]
+		if _b_state[id] == 2 or n >= DRIP_MAX or rubble == null:
+			_dripping.erase(id)
+			continue
+		_dripping[id] = frame + int((DRIP_FIRST + DRIP_GAP * float(n)) * 60.0)
+		_b_drip_n[id] = n + 1
+		_drop_from_hole(id, n)
+
+
+## One lump from a random opening of building `id`: a face of a hole box that
+## lies in the building's skin (the way the aircraft went in, or out), a
+## point on it, and a push outward along the face's normal and down.
+func _drop_from_hole(id: int, n: int) -> void:
+	var list: PackedInt32Array = _b_holes[id]
+	if list.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id * 131 + n * 7919 + 3
+	var bounds := _b_aabb[id]
+	var inner := bounds.grow(-1.5)
+	var outer := bounds.grow(1.5)
+	for _try: int in 8:
+		var slot := list[rng.randi() % list.size()]
+		if _hole_owner[slot] != id:
+			continue
+		var rot: Basis = _hole_rot[slot]
+		var h: Vector3 = _hole_h[slot]
+		var axis := rng.randi() % 3
+		var ax: Vector3 = rot[axis] * (1.0 if rng.randf() < 0.5 else -1.0)
+		var a1 := (axis + 1) % 3
+		var a2 := (axis + 2) % 3
+		var face: Vector3 = (_hole_c[slot] as Vector3) + ax * h[axis]
+		if not outer.has_point(face) or (inner.size.x > 0.0 and inner.size.y > 0.0 and inner.size.z > 0.0 and inner.has_point(face)):
+			continue
+		# Lumps break off the lower half of an opening more than the upper.
+		var low := -absf(rng.randf_range(-1.0, 1.0)) * 0.9 if absf(ax.y) < 0.7 else rng.randf_range(-0.8, 0.8)
+		var up_axis := a1 if absf((rot[a1] as Vector3).y) > absf((rot[a2] as Vector3).y) else a2
+		var other := a2 if up_axis == a1 else a1
+		var along: Vector3 = (rot[up_axis] as Vector3) * low * h[up_axis] * (1.0 if (rot[up_axis] as Vector3).y >= 0.0 else -1.0) \
+				+ (rot[other] as Vector3) * rng.randf_range(-0.8, 0.8) * h[other]
+		var size := Vector3(rng.randf_range(0.7, 2.0), rng.randf_range(0.3, 0.9), rng.randf_range(0.7, 2.0))
+		var basis := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU))
+		var p := face + along + ax * rng.randf_range(0.5, 1.0)
+		p.y = maxf(p.y, 1.0)
+		if not _clear_of(_aircraft_boxes(), basis, size, p):
+			continue
+		var out := Vector3(ax.x, 0.0, ax.z)
+		out = out.normalized() if out.length_squared() > 0.01 else Vector3.ZERO
+		var vel := out * rng.randf_range(1.0, 4.0) + ax * rng.randf_range(0.0, 2.0) + Vector3.UP * rng.randf_range(0.0, 2.0)
+		var spin := Vector3(rng.randf_range(-2.0, 2.0), rng.randf_range(-2.0, 2.0), rng.randf_range(-2.0, 2.0))
+		var col := _b_color[id].lerp(Color(0.42, 0.4, 0.37), 0.3)
+		rubble.spawn(Transform3D(basis, p), size, vel, spin, col, Color(RubblePool.STYLE_RUBBLE, rng.randf(), 0.0, 0.0))
+		return
+
+
+## The aircraft's parts as world boxes, a little grown: where nothing may be
+## dropped.
+func _aircraft_boxes() -> Array[AABB]:
+	var out: Array[AABB] = []
+	var ac: Aircraft = _last_aircraft.get_ref() if _last_aircraft != null else null
+	if ac == null:
+		return out
+	for part: AircraftPart in ac.parts:
+		out.append(_world_aabb(part).grow(0.6))
+	return out
 
 
 ## The aircraft has gone quiet: the rest of building `id` is solid again,
@@ -1845,6 +1988,8 @@ func _pump_jobs() -> void:
 ## Counts quiet ticks for breached buildings and stands them up again.
 func _physics_process(_delta: float) -> void:
 	_pump_jobs()
+	if not _dripping.is_empty():
+		_drip()
 	for id: int in _breached.keys():
 		if _touched.has(id):
 			_b_quiet[id] = 0
@@ -1856,7 +2001,7 @@ func _physics_process(_delta: float) -> void:
 				if _profile:
 					_slow("stand_up", t0)
 	_touched.clear()
-	if _breached.is_empty() and _jobs.is_empty():
+	if _breached.is_empty() and _jobs.is_empty() and _dripping.is_empty():
 		set_physics_process(false)
 
 

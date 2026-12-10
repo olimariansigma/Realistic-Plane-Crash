@@ -120,6 +120,8 @@ func setup(aircraft: Aircraft, director: CrashDirector) -> void:
 		pool.connect(&"left_behind", _on_left_behind)
 	aircraft.crashed.connect(_on_crashed)
 	aircraft.major_impact.connect(_on_crashed)
+	aircraft.cabin.record = record_action
+	add_reset(aircraft.cabin.reset_visuals)
 	director.scars.record = record_action
 	director.record = record_action
 	add_reset(director.scars.clear)

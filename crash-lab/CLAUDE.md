@@ -35,7 +35,7 @@ All commands run from `crash-lab/` (the Godot project root).
 | `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
 | `tools/publish_release.sh "<notes>"` | Exports packs and launcher, scans every file for keys, and pushes them to the `releases` branch of this public repo (manifest, packs named by build, installers under `launcher/`), then checks they download without a login. Commit first: the build number is the commit count. The user allowed pushes to `releases` for this. GitHub releases cannot be created from Claude's cloud sessions (HTTP 403). |
 | `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
-| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|terminal\|tower\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `tower` flies level into the control tower at cab height (`low` after the output: through the shaft), fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
+| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|terminal\|tower\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `tower` flies level into the control tower at cab height (`low` after the output: through the shaft), fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `interior` cuts two holes by hand in a mid-rise building and looks in (`CRASHLAB_NODRIP=1` without the drip); `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down, `west` for one in front of the face it hits, `CRASHLAB_CAM_SCALE` scales the distance); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
 Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
@@ -409,9 +409,13 @@ built is marked *(planned)*.
     VEHICLE, 523 of them) have no collider: the tick an aircraft part
     comes within 0.6 m of one it is swapped for a rubble body of its size
     and look, which the wreck shoves, rolls or smashes (`_knock`, pieces
-    of a smashed one are bare metal). A part dropping into a building faster than 4 m/s
-    is also slowed through the roof and floors (half the crush pressure
-    over its plan area). A wreck lying on a standing roof makes it cave in
+    of a smashed one are bare metal). A part dropping into a building faster than 12 m/s
+    (`ROOF_SPEED`; it was 4, which made 4 m/s the speed a wreck sank at,
+    "slow motion") is also slowed through the roof and floors (half the crush
+    pressure over its plan area, times `_floor_cover`: the share of four
+    points just under the part that no hole of the building contains,
+    never under 0.1, so a wreck dropping down a shaft it cut itself, or a
+    cave-in's, falls almost freely). A wreck lying on a standing roof makes it cave in
     (breach and collapse at once) when its weight over a quarter of the
     hull boxes' plan overlap passes 3 % of the crush pressure: concrete
     ~1.1 t/m^2, glass ~460 kg/m^2, sheds ~180 kg/m^2. Pressures: shed 0.06, glass 0.15, brick 0.2,
@@ -455,10 +459,18 @@ built is marked *(planned)*.
     the node's `material_override` for airport structures; both
     `cull_disabled`): a fragment inside a hole (box distance plus noise
     for a ragged edge) is discarded, the inside of the shell shows through
-    it (dark, floor lines, lit near the opening), the rim is scorched.
+    it (see Interiors below), the rim is scorched.
     Rubble comes off every 4 m the aircraft goes further in
     (`building_spalled`, 4 pieces, 40 per building) on top of the 8 at
-    the breach. Colliders: breached, a building has none while the
+    the breach, from the point it went in and out of the opening and down
+    the facade (`_entry_normal`; half the breach's own burst is still carried
+    in with the aircraft: all of it going out left the 140 m/s test tower
+    standing, all of it going in made the top fall: the outcome of that hit
+    is a coin toss near the 30 % limit). A broken building also keeps
+    shedding: `_drip` drops a lump out of a random face of one of its hole
+    boxes that lies in the building's skin (`_drop_from_hole`), first 0.4 s
+    after the first hole, then each gap 0.2 s longer, 26 per building
+    (about two minutes), away from the wreck. Colliders: breached, a building has none while the
     aircraft is in it (so it can go in); after 1.5 s with nothing faster
     than 3 m/s within 6 m (`_physics_process`), `_stand_up` gives it back a
     `Standing<id>` StaticBody3D of box cells (6 m, at most 100 per box,
@@ -475,9 +487,23 @@ built is marked *(planned)*.
     (`LOSS_COLLAPSE`) of its section left loses everything above it, and
     `_break_up` stands the storeys below as a stump. A wing slot across a
     narrow tower takes its top off; a hole through a wide terminal does
-    not. Not modelled: floors and walls inside (the shell is hollow), the
-    crush force dropping where a hole already is (a second pass through
-    the same tunnel meets the full pressure again).
+    not. Not modelled: walls and furniture inside as bodies (floors and rooms
+    are drawn only: an interior-mapped look, below), the horizontal crush
+    dropping where a hole already is (a second pass through the same tunnel
+    meets the full pressure again; only the vertical one has `_floor_cover`).
+  - Interiors (`interior_floor`, `slab_colour` in `world_building.gdshaderinc`,
+    damaged variant only). A back face seen through a hole is the far side of
+    the box: the shader marches the ray from the camera to it through the
+    box's own storeys (the facade's rules: 4.5 m ground band when flagged,
+    floors of 3.0-3.6 m) and shows the first floor slab that no hole has cut
+    away (`hole_inside`, then `hole_dist`), 8 planes at most: carpet and
+    desks from above, a ceiling with a few lamps from below; else the far
+    wall, dark with its windows as daylight. Lit by hand (the roof is over
+    it: ALBEDO 0, the colour goes in EMISSION), brighter near the opening, a
+    flicker of embers by it. The box centre and its two horizontal axes come
+    from the MODEL_MATRIX as flat varyings (city boxes carry a yaw).
+    Airport structures (`world_solid`) keep the dark shell: their meshes have
+    no box.
   - A collapse must not change what the building looks like, and must not
     cost a tick. The facade shader fits a new window grid to every box, so a
     piece cut anywhere turned into a different building (big square
@@ -493,6 +519,8 @@ built is marked *(planned)*.
     created in the tick it happens: ~400 blocks, stump columns, mound
     pieces and their colliders are queued (`_jobs`) and made 24 a tick
     (`_pump_jobs`), the building itself is hidden once they are in place.
+    `CRASHLAB_FIRST_ONLY=1` stops `smoke_obstacles.gd` after its first
+    scenario (the building hit) and prints its outcome.
     `CRASHLAB_PROFILE=1` prints the slow stages of the damage code and the
     slowest ticks of `smoke_obstacles.gd` (a tick of the building hit costs
     9-10 ms on the build machine: most of it the crash itself and Jolt
@@ -598,7 +626,10 @@ built is marked *(planned)*.
   Fragmentation (`Aircraft._fragment`): a part keeps tearing apart, from
   its last impact point outward, until the share of its pieces gone matches
   the crash energy it absorbed per kg (150 J/kg nothing extra, 900 J/kg
-  everything: skin, frames, spars, engine cores; only floor and seats stay).
+  everything: skin, frames, spars, engine cores; only the floor stays: seats
+  come loose from 450 J/kg and all are gone by 1400, nearest the impact first,
+  up to four per call: `Cabin.destroy_seats`, `Aircraft.seats_destroyed`,
+  `CrashDirector._on_seats_destroyed` throws a bit of debris from each).
   Measured: belly landing ~0, 30 m drop 20-120, dive 400-3000 J/kg. Before
   this a fuselage section that hit at 300 km/h stayed an intact barrel.
   `Aircraft.shed_pieces()` tears pieces off nearest-first and `ChunkPool`
@@ -643,6 +674,12 @@ built is marked *(planned)*.
     a head HIC. Its seat mount is a plastic energy absorber whose stroke is
     the part's `crush_depth`; past it the mount bottoms out, and at 34 g
     sustained the restraint fails and the dummy is thrown clear.
+  - A seat torn out of its floor (`Seat.destroyed`, `mm_index`) disappears from
+    its part's MultiMesh (a speck; the whole batch is rewritten, a lone edited
+    instance of an interpolated MultiMesh empties the rest) as an ACTION of
+    the replay, put back by `Cabin.reset_visuals`; `InjuryModel` gives its
+    occupant `SEAT_INTRUSION` 0.85. A cruise-speed A320 dive tears out about
+    a fifth of its 182 seats.
   - Seats and dummies are dormant in normal flight. `Aircraft._update_arming`
     arms the cabin 1.2 s before a predicted impact (sink rate vs height, a
     ray along the flight path) or on any crash event.

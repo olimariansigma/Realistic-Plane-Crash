@@ -31,7 +31,13 @@ var armed: bool = false
 ## Aircraft.sim_time when the cabin was armed.
 var armed_time: float = -1.0
 
+## Set by CrashRecorder: seats torn out during a crash are an ACTION of the
+## replay (a Callable taking `instant: bool`).
+var record: Callable
 var _seat_nodes: Array[MultiMeshInstance3D] = []
+## Seats by part: how many each has, how many are gone.
+var _seat_count: PackedInt32Array = PackedInt32Array()
+var _seat_gone: PackedInt32Array = PackedInt32Array()
 var _parts: Array[AircraftPart] = []
 var _visible: bool = false
 var _wake_next: int = 1 << 30
@@ -81,9 +87,11 @@ static func _build_part_seats(def: AircraftDef, part_index: int, all_seats: Arra
 	mm.instance_count = mine.size()
 	for i: int in mine.size():
 		var seat := mine[i]
+		seat.mm_index = i
 		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY,
 				seat.local_pos - Vector3(0.0, HIP_HEIGHT, 0.0)))
-		mm.set_instance_color(i, Color(0.2, 0.22, 0.26) if seat.is_crew else def.accent.lerp(Color(0.25, 0.27, 0.32), 0.45))
+		seat.mm_color = Color(0.2, 0.22, 0.26) if seat.is_crew else def.accent.lerp(Color(0.25, 0.27, 0.32), 0.45)
+		mm.set_instance_color(i, seat.mm_color)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "Seats"
 	mmi.multimesh = mm
@@ -102,6 +110,10 @@ func build(aircraft: Aircraft, max_freds: int) -> void:
 	for seat: Seat in seats:
 		seat.part = aircraft.parts[seat.part_index]
 	_seat_nodes.resize(def.parts.size())
+	_seat_count.resize(def.parts.size())
+	_seat_gone.resize(def.parts.size())
+	for seat: Seat in seats:
+		_seat_count[seat.part_index] += 1
 	for i: int in def.parts.size():
 		if def.parts[i].kind != PartDef.Kind.FUSELAGE:
 			continue
@@ -155,6 +167,70 @@ static func build_display(def: AircraftDef, model: Node3D, max_freds: int) -> Ar
 		model.add_child(dummy)
 		out.append(dummy)
 	return out
+
+
+## Tears seats out of fuselage part `part_index`, nearest to `local_pos`
+## (the part's frame) first, until `share` of the part's seats (0..1) are
+## gone; at most `max_count` this call. Returns where they were, in the
+## part's frame, so the caller can throw the pieces. Seats are bolted to
+## the floor rails and break loose under about 450-1400 J/kg of crash energy
+## in the section (see Aircraft._break_seats).
+func destroy_seats(part_index: int, local_pos: Vector3, share: float, max_count: int) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if part_index >= _seat_count.size() or _seat_count[part_index] == 0 or _seat_nodes[part_index] == null:
+		return out
+	var total := _seat_count[part_index]
+	var want := mini(int(ceil(share * float(total))) - _seat_gone[part_index], max_count)
+	for _n: int in maxi(want, 0):
+		var best: Seat = null
+		var best_d := INF
+		for seat: Seat in seats:
+			if seat.part_index != part_index or seat.destroyed:
+				continue
+			var d := seat.local_pos.distance_squared_to(local_pos)
+			if d < best_d:
+				best_d = d
+				best = seat
+		if best == null:
+			break
+		best.destroyed = true
+		_seat_gone[part_index] += 1
+		out.append(best.local_pos)
+		_show_seat(false, best, false)
+		if record.is_valid():
+			record.call(_show_seat.bind(best, false))
+	return out
+
+
+## Draws `seat` (or hides it: a speck). Call arguments come before bound
+## ones: `instant` (from the recorder) first.
+func _show_seat(_instant: bool, seat: Seat, shown: bool) -> void:
+	seat.mm_hidden = not shown
+	_write_seats(seat.part_index)
+
+
+## Rewrites every instance of a part's seat MultiMesh, not just the changed
+## one: the part is physics-interpolated, and an instance edited alone
+## leaves its neighbours at zero (the same thing emptied the forests).
+func _write_seats(part_index: int) -> void:
+	var node := _seat_nodes[part_index]
+	if node == null:
+		return
+	var mm := node.multimesh
+	for seat: Seat in seats:
+		if seat.part_index != part_index:
+			continue
+		var basis := Basis.IDENTITY.scaled(Vector3.ONE * 0.001) if seat.mm_hidden else Basis.IDENTITY
+		mm.set_instance_transform(seat.mm_index, Transform3D(basis, seat.local_pos - Vector3(0.0, HIP_HEIGHT, 0.0)))
+		mm.set_instance_color(seat.mm_index, seat.mm_color)
+
+
+## Puts every torn-out seat back (the replay rewinds, then tears them out
+## again as it goes).
+func reset_visuals() -> void:
+	for seat: Seat in seats:
+		if seat.mm_hidden:
+			_show_seat(true, seat, true)
 
 
 ## Shows or hides the cabin interior (cutaway view). Parts that have lost

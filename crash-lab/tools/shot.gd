@@ -64,6 +64,15 @@ func _process(delta: float) -> bool:
 					continue
 				var basis := Basis(Vector3.UP, -PI * 0.5)
 				_scene.aircraft.teleport(Transform3D(basis, at), Vector3(120.0, 0.0, 0.0))
+				if args.size() > 4 and args[4] == "west":
+					# A fixed camera in front of the west face, looking at the hole.
+					var wcam := Camera3D.new()
+					_scene.add_child(wcam)
+					var scale := float(OS.get_environment("CRASHLAB_CAM_SCALE")) if OS.has_environment("CRASHLAB_CAM_SCALE") else 1.0
+					wcam.global_position = Vector3(b.position.x - 45.0 * scale, b.size.y * 0.4 + 6.0, b.get_center().z + 30.0 * scale)
+					wcam.look_at(Vector3(b.position.x, b.size.y * 0.4, b.get_center().z))
+					wcam.current = true
+					_dig_cam = wcam
 				if args.size() > 4 and args[4] == "side":
 					# A fixed camera off the building's south-west corner.
 					var cam := Camera3D.new()
@@ -73,6 +82,33 @@ func _process(delta: float) -> bool:
 					cam.look_at(Vector3(b.get_center().x, b.size.y * 0.3, b.get_center().z))
 					cam.current = true
 					_dig_cam = cam
+				break
+		if mode == "interior":
+			# No crash: holes cut by hand in the first mid-rise building, and
+			# a fixed camera in front of its west face looking in, to check the
+			# floors seen through them (add `roof` after the output for a hole
+			# from the roof down).
+			var damage: WorldDamage = _scene.world.damage
+			for i in damage.building_count():
+				var b := damage.building_bounds(i)
+				if b.size.y < 28.0 or b.size.y > 60.0 or b.size.x < 18.0 or b.size.z < 18.0:
+					continue
+				damage._b_state[i] = 1
+				damage._show_damaged_once(i)
+				var mid := Vector3(b.position.x + 8.0, b.size.y * 0.45, b.get_center().z)
+				damage._new_hole(i, i * 64, mid, Basis.IDENTITY, Vector3(11.0, 5.5, 4.5), mid, Basis.IDENTITY)
+				var low := Vector3(b.position.x + 5.0, 3.0, b.get_center().z + 6.0)
+				damage._new_hole(i, i * 64 + 1, low, Basis.from_euler(Vector3(0.0, 0.5, 0.0)), Vector3(6.0, 2.5, 4.0), low, Basis.IDENTITY)
+				damage._flush_holes()
+				if OS.has_environment("CRASHLAB_NODRIP"):
+					damage._dripping.clear()
+				var icam := Camera3D.new()
+				_scene.add_child(icam)
+				var scale := float(OS.get_environment("CRASHLAB_CAM_SCALE")) if OS.has_environment("CRASHLAB_CAM_SCALE") else 1.0
+				icam.global_position = Vector3(b.position.x - 30.0 * scale, b.size.y * 0.45 + 4.0, b.get_center().z + 16.0 * scale)
+				icam.look_at(Vector3(b.position.x + 4.0, b.size.y * 0.45 - 1.0, b.get_center().z))
+				icam.current = true
+				_dig_cam = icam
 				break
 		if mode == "terminal":
 			# A shallow descent from the west onto the terminal's roof,

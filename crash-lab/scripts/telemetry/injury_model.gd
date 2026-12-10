@@ -32,6 +32,8 @@ const FIRE_RADIUS := 6.0
 ## A seat within this distance (m) of a fuselage break counts as crushed.
 const BREAK_RADIUS := 1.3
 const BREAK_INTRUSION := 0.6
+## A seat torn out of the floor: its occupant is thrown about the section.
+const SEAT_INTRUSION := 0.85
 ## Drowning after a ditching. A section that will sink sooner than the
 ## evacuation takes, or a seat already under water, is a drowning exposure;
 ## the occupant's chance of getting out falls with injury. 90 s is the
@@ -196,6 +198,8 @@ static func build_report(aircraft: Aircraft, director: CrashDirector) -> CrashRe
 				continue
 			if absf(seat.def_pos.z - other.def.anchor.z) < BREAK_RADIUS:
 				intrusion = maxf(intrusion, BREAK_INTRUSION)
+		if seat.destroyed:
+			intrusion = maxf(intrusion, SEAT_INTRUSION)
 		r.intrusion = intrusion
 		r.p_intrusion = p_intrusion(intrusion)
 

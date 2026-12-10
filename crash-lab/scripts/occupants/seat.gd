@@ -15,6 +15,13 @@ var def_pos: Vector3
 var local_pos: Vector3
 var part_index: int = 0
 var part: AircraftPart
+## Which instance of its part's seat MultiMesh draws it, and whether the
+## crash has torn it out (see Cabin.destroy_seats).
+var mm_index: int = -1
+var mm_color: Color = Color.WHITE
+## Drawn as a speck now (the replay differs from `destroyed` while it runs).
+var mm_hidden: bool = false
+var destroyed: bool = false
 ## The dummy in this seat, if any.
 var fred: Fred
 

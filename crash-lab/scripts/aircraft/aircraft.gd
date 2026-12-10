@@ -21,6 +21,8 @@ signal part_dented(part: AircraftPart)
 ## A skin piece has been torn off `part` (already hidden there). `node` is the
 ## mesh node that showed it; `kick` is the speed (m/s) to throw it clear at.
 signal piece_shed(part: AircraftPart, piece: SkinPiece, node: MeshInstance3D, kick: float)
+## Seats torn out of a fuselage part by a crash; their places in the part's frame.
+signal seats_destroyed(part: AircraftPart, spots: PackedVector3Array)
 ## Raised once per crash, on the first structural failure or hard impact.
 signal crashed
 ## A fresh hard impact after time in the air, while already crashed (for
@@ -60,6 +62,11 @@ const WRECK_ROOT_SHARE := 0.5
 ## Measured: belly landing ~0, 30 m drop 20-120, cruise dive 400-3000 J/kg.
 const FRAG_E0 := 150.0
 const FRAG_E1 := 900.0
+## Seats tear loose from the floor rails past SEAT_E0 J/kg of crash energy in
+## their section, all of them by SEAT_E1 (a seat is certified to 16 g and
+## ~13 m/s: about 90 J/kg; whole rows go with the floor above ten times that).
+const SEAT_E0 := 450.0
+const SEAT_E1 := 1400.0
 ## Seconds rest() keeps braking stragglers; a body being pushed never sleeps.
 const REST_BRAKE_TIME := 4.0
 ## Soil ploughing. Metal sliding on soil does not just rub: it digs a furrow
@@ -1175,6 +1182,12 @@ func _fragment(part: AircraftPart) -> void:
 	var e := part.crush_energy / maxf(part.def.mass, 1.0)
 	if e <= FRAG_E0:
 		return
+	if e > SEAT_E0 and part.def.kind == PartDef.Kind.FUSELAGE:
+		var spots := cabin.destroy_seats(part.index,
+				(part.hit_position - part.xf.origin) * part.xf.basis,
+				clampf((e - SEAT_E0) / (SEAT_E1 - SEAT_E0), 0.0, 1.0), 4)
+		if not spots.is_empty():
+			seats_destroyed.emit(part, spots)
 	var target := clampf((e - FRAG_E0) / (FRAG_E1 - FRAG_E0), 0.0, 1.0)
 	var total := part.pieces.size()
 	var gone := float(total - part.pieces_left) / float(maxi(total, 1))
