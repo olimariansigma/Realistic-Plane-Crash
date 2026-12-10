@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 50,
-	"tag": "v0.1.2-b50",
+	"build": 51,
+	"tag": "v0.1.2-b51",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Real building collapses: buildings break where they are hit and leave a standing stump, control towers topple, rubble is a low broken-concrete mound instead of a cube, falling floors shatter, and debris lying on a building falls when it collapses. An A380 now tears through the tower cab instead of stopping dead.",
+	"notes": "Crashes are easier to see: thinner dust, smoke and fire fade near the camera, no screen-filling haze. New sounds for collapsing buildings, breaking glass and snapping trees, and distant blasts arrive after the flash. Wreck fires burn down to embers. Building facades are weathered.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b50.pck",
-			"size": 3796848,
-			"sha256": "2796944ae740b5fc2a80c434c1b32e62ccded1e5eab3c4add86a35a70ab255db"
+			"file": "crash-lab-android-b51.pck",
+			"size": 4140672,
+			"sha256": "bdd39166507a55a22f0aae2e23b19b427fb9faa09b96d443d0c56fb2566b4905"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b50.pck",
-			"size": 3796848,
-			"sha256": "6e14bb59da3bdff8b8242e59c263d13c0d02eb1b5f22e1170f53750522ac501b"
+			"file": "crash-lab-windows-b51.pck",
+			"size": 4140672,
+			"sha256": "b18bf699b0c5bc94b65a850abdda7221db4a657149caa8f5533f757b65090df1"
 		}
 	},
 	"launcher_files": {

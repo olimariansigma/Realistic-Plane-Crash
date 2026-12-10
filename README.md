@@ -8,4 +8,4 @@ To install the launcher (once; it updates the game by itself after that):
 - Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
   (unsigned: "More info", then "Run anyway")
 
-Latest: v0.1.2-b50. Real building collapses: buildings break where they are hit and leave a standing stump, control towers topple, rubble is a low broken-concrete mound instead of a cube, falling floors shatter, and debris lying on a building falls when it collapses. An A380 now tears through the tower cab instead of stopping dead.
+Latest: v0.1.2-b51. Crashes are easier to see: thinner dust, smoke and fire fade near the camera, no screen-filling haze. New sounds for collapsing buildings, breaking glass and snapping trees, and distant blasts arrive after the flash. Wreck fires burn down to embers. Building facades are weathered.
