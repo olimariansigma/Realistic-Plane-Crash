@@ -8,4 +8,4 @@ To install the launcher (once; it updates the game by itself after that):
 - Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
   (unsigned: "More info", then "Run anyway")
 
-Latest: v0.1.2-b54. Holes in buildings are now the size of the aircraft (a fuselage tunnel, thin wing slots) instead of huge boxes. New start mode in the hangar: Over the city, a quick way to crash into buildings again and again.
+Latest: v0.1.2-b55. The replay now starts at the first frame of the flight and shows everything, including the first hit.

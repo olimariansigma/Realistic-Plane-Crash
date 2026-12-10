@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 54,
-	"tag": "v0.1.2-b54",
+	"build": 55,
+	"tag": "v0.1.2-b55",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Holes in buildings are now the size of the aircraft (a fuselage tunnel, thin wing slots) instead of huge boxes. New start mode in the hangar: Over the city, a quick way to crash into buildings again and again.",
+	"notes": "The replay now starts at the first frame of the flight and shows everything, including the first hit.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b54.pck",
-			"size": 4165552,
-			"sha256": "88450f0dc9785cc2bfb26ffb00927a17b07b2b68caa4434dd4fa135e3878cb89"
+			"file": "crash-lab-android-b55.pck",
+			"size": 4165920,
+			"sha256": "4f217291e6630834ee41157cb09b09e72a3cbd3a0ce73ccac98393e1350c692e"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b54.pck",
-			"size": 4165552,
-			"sha256": "4780c25ed4abc533d54557afe756a53af83bf157ae1470439ac8255378ee606b"
+			"file": "crash-lab-windows-b55.pck",
+			"size": 4165920,
+			"sha256": "702749a27444e91a8a66c3708f1b0b22c599feb781f226773e86be1fa74dec35"
 		}
 	},
 	"launcher_files": {
