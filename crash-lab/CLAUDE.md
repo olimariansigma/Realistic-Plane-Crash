@@ -663,11 +663,15 @@ built is marked *(planned)*.
     derivation and every constant: `docs/INJURY_MODEL.md`.
   - Measured outcomes, in order of severity: firm landing 100 %, gear-up
     belly landing 99-100 %, 30 m flat drop 23-80 % by type, cruise dive 0 %.
-  - `CrashRecorder` records the whole flight into per-body ring buffers
-    holding the last 45 s (keyed only while a body is moving), plus timed
-    events for skin tearing, dents and fires. The replay starts 3 s before
-    the *last* major impact and runs to the wreck at rest, so an early scrape
-    cannot use the recording up. Replay turns the physics server off and
+  - `CrashRecorder` records the whole flight from its first tick into
+    per-body buffers (keyed only while a body is moving, up to
+    `WINDOW_SECONDS` = 600 s; a track starts at 256 keys and doubles as it
+    fills, then wraps, so a short flight costs little memory), plus timed
+    events for skin tearing, dents and fires. The replay starts at the first
+    recorded frame and runs to the wreck at rest. It used to start 3 s
+    before the *last* major impact, which skipped the first hit whenever a
+    building strike was followed by a second impact on the ground. Replay
+    turns the physics server off and
     writes interpolated transforms. Controls: START / PAUSE, a timeline that
     holds the replay where it is dragged until START (`CrashRecorder.scrub`),
     0.1x to 4x, and a CAM button; drag on free screen orbits the camera and

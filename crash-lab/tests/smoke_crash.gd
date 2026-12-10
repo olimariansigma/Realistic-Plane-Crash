@@ -272,6 +272,11 @@ func _physics_process(dt: float) -> bool:
 ## Lets the replay run for a moment, scrubs it, and checks nothing breaks.
 func _check_replay() -> bool:
 	_replay_frames += 1
+	if _replay_frames == 1:
+		# The replay starts at the first frame kept, not at the crash.
+		var kept := float(mini(_recorder.frames, int(_recorder.window_seconds * 60.0))) / 60.0
+		if absf(_recorder.duration() - kept) > 0.05:
+			return _fail("the replay is %.2f s of a %.2f s recording" % [_recorder.duration(), kept])
 	if _replay_frames == 40:
 		_recorder.seek(0.5)
 	if _replay_frames == 60:

@@ -2,11 +2,11 @@ class_name CrashRecorder
 extends Node
 ## Flight recorder for the slow-motion replay.
 ##
-## It records for the whole flight, keeping the most recent WINDOW_SECONDS,
-## and the replay runs from a few seconds before the final crash began to the
-## wreck coming to rest. (An earlier version started at the first contact and
-## stopped 14 s later: a tail strike on take-off used up the recording and
-## the real crash was never in it.)
+## It records the whole flight from the first tick (keeping the last
+## WINDOW_SECONDS of a very long one) and the replay runs from the start of
+## it to the wreck coming to rest. Earlier versions started a few seconds
+## before the final impact: a building hit followed by a second impact on the
+## ground started the replay after the building had been hit.
 ##
 ## Every tracked body has a ring buffer of keyframes, allocated on first use
 ## and written only on ticks where the body is actually moving, so parked
@@ -25,10 +25,11 @@ signal playback_progress(fraction: float)
 ## Emitted whenever playback pauses or resumes (also when it reaches the end).
 signal paused_changed(paused: bool)
 
-## Long enough for a high-speed crash and the slide that follows it.
-const WINDOW_SECONDS := 45.0
-## Seconds of lead-in shown before the final impact when a replay starts.
-const LEAD_IN := 3.0
+## The longest flight kept whole (ten minutes: a few MB for the aircraft's
+## parts, loose pieces only cost something once they move).
+const WINDOW_SECONDS := 600.0
+## Keys a track starts with; it doubles as it fills, up to its maximum.
+const START_KEYS := 256
 const KEY := 8  # floats per key: frame, position xyz, quaternion xyzw
 ## Loose bodies (dummy limbs, debris, chunks) are keyed every Nth tick.
 const LOOSE_EVERY := 3
@@ -43,6 +44,8 @@ var speed: float = 0.25
 var paused: bool = false
 ## Physics ticks recorded so far.
 var frames: int = 0
+## How much flight is kept (set before `setup`; tests shorten it).
+var window_seconds: float = WINDOW_SECONDS
 
 var _aircraft: Aircraft
 var _director: CrashDirector
@@ -50,6 +53,7 @@ var _bodies: Array[RigidBody3D] = []
 var _always: PackedByteArray
 var _tracks: Array[PackedFloat32Array] = []
 var _capacity: PackedInt32Array
+var _max_capacity: PackedInt32Array
 var _head: PackedInt32Array
 var _count: PackedInt32Array
 var _last_frame: PackedInt32Array
@@ -83,7 +87,7 @@ func setup(aircraft: Aircraft, director: CrashDirector) -> void:
 	_aircraft = aircraft
 	_director = director
 	_tick_rate = float(Engine.physics_ticks_per_second)
-	_window_frames = int(WINDOW_SECONDS * _tick_rate)
+	_window_frames = int(window_seconds * _tick_rate)
 	for part: AircraftPart in aircraft.parts:
 		_track(part, true, _window_frames)
 	_parts_end = _bodies.size()
@@ -139,7 +143,8 @@ func _track(body: RigidBody3D, always: bool, capacity: int) -> void:
 	_bodies.append(body)
 	_always.append(1 if always else 0)
 	_tracks.append(PackedFloat32Array())
-	_capacity.append(capacity)
+	_capacity.append(0)
+	_max_capacity.append(capacity)
 
 
 func start_recording() -> void:
@@ -255,15 +260,17 @@ func _record_range(from: int, to: int, frame: int) -> void:
 		if body.freeze or (body.sleeping and _last_frame[i] >= 0):
 			continue
 		var track := _tracks[i]
-		var capacity := _capacity[i]
 		if track.is_empty():
-			track.resize(capacity * KEY)
+			_capacity[i] = mini(START_KEYS, _max_capacity[i])
+			track.resize(_capacity[i] * KEY)
 			_tracks[i] = track
 		var last := _last_frame[i]
 		var gap := 1 if _always[i] == 1 else LOOSE_EVERY
 		if last >= 0 and frame - last > gap:
 			# Re-waking after a pause: pin the old pose to just before now, so
 			# playback holds still across the gap instead of drifting.
+			_make_room(i)
+			var capacity := _capacity[i]
 			var prev := posmod(_head[i] - 1, capacity) * KEY
 			var slot := _head[i] * KEY
 			track[slot] = float(frame - gap)
@@ -271,6 +278,8 @@ func _record_range(from: int, to: int, frame: int) -> void:
 				track[slot + k] = track[prev + k]
 			_head[i] = (_head[i] + 1) % capacity
 			_count[i] = mini(_count[i] + 1, capacity)
+		_make_room(i)
+		var cap := _capacity[i]
 		var xf := body.global_transform
 		var q := xf.basis.get_rotation_quaternion()
 		var at := _head[i] * KEY
@@ -282,9 +291,19 @@ func _record_range(from: int, to: int, frame: int) -> void:
 		track[at + 5] = q.y
 		track[at + 6] = q.z
 		track[at + 7] = q.w
-		_head[i] = (_head[i] + 1) % capacity
-		_count[i] = mini(_count[i] + 1, capacity)
+		_head[i] = (_head[i] + 1) % cap
+		_count[i] = mini(_count[i] + 1, cap)
 		_last_frame[i] = frame
+
+
+## A full track that may still grow doubles (nothing has been overwritten
+## yet, so the oldest key is still the first); one at its maximum wraps.
+func _make_room(i: int) -> void:
+	if _count[i] == _capacity[i] and _capacity[i] < _max_capacity[i]:
+		var grown := mini(_capacity[i] * 2, _max_capacity[i])
+		_tracks[i].resize(grown * KEY)
+		_head[i] = _capacity[i]
+		_capacity[i] = grown
 
 
 ## Length of the replay in seconds (at most WINDOW_SECONDS).
@@ -294,17 +313,15 @@ func duration() -> float:
 
 # ---------------------------------------------------------------- playback
 
-## Freezes the simulation and starts the replay just before the final crash.
+## Freezes the simulation and starts the replay at the first recorded frame.
 func play() -> void:
 	if frames < 2:
 		return
 	stop_recording()
 	if not playing:
 		playing = true
-		# From the lead-in to the final crash, or as far back as is kept.
+		# From the start of the flight, or as far back as is kept.
 		_first_frame = maxi(frames - _window_frames, 0)
-		if _crash_frame >= 0:
-			_first_frame = maxi(_first_frame, _crash_frame - int(LEAD_IN * _tick_rate))
 		_event_start = 0
 		while _event_start < _event_frame.size() and _event_frame[_event_start] < _first_frame:
 			_event_start += 1
