@@ -68,7 +68,7 @@ func _process(delta: float) -> bool:
 					# A fixed camera off the building's south-west corner.
 					var cam := Camera3D.new()
 					_scene.add_child(cam)
-					var far := maxf(b.size.y, 40.0)
+					var far := maxf(b.size.y, 40.0) * (float(OS.get_environment("CRASHLAB_CAM_SCALE")) if OS.has_environment("CRASHLAB_CAM_SCALE") else 1.0)
 					cam.global_position = b.get_center() + Vector3(-far * 1.3, far * 0.35 - b.size.y * 0.5 + 8.0, far * 1.6)
 					cam.look_at(Vector3(b.get_center().x, b.size.y * 0.3, b.get_center().z))
 					cam.current = true
@@ -84,6 +84,9 @@ func _process(delta: float) -> bool:
 			_scene.add_child(cam)
 			cam.global_position = Vector3(285.0, 32.0, -800.0)
 			cam.look_at(Vector3(375.0, 5.0, -885.0))
+			if args.size() > 4 and args[4] == "close":
+				cam.global_position = Vector3(318.0, 16.0, -836.0)
+				cam.look_at(Vector3(372.0, 6.0, -886.0))
 			cam.current = true
 			_dig_cam = cam
 		if mode == "tower":

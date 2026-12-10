@@ -2,11 +2,11 @@ extends SceneTree
 ## Headless test of what an aircraft does to the world, and the ground to it.
 ## Run: godot --headless --path . --fixed-fps 60 -s res://tests/smoke_obstacles.gd [-- <aircraft id>]
 ##
-##  1. A mid-rise building hit at 140 m/s: it must be breached and come down,
-##     the impact must break the airframe up, and the aircraft must lose
-##     most of its speed inside it. The building must come down in rubble
-##     blocks that shatter, come to rest above ground, and replay: none
-##     shown at the start of the replay, all of them at its end.
+##  1. A mid-rise building hit at 140 m/s: it must be breached with a hole
+##     where the aircraft went in (not swapped whole for rubble), the impact
+##     must break the airframe up, and the aircraft must lose most of its
+##     speed inside it. The rubble thrown off must come to rest above ground
+##     and replay: none shown at the start of the replay, all of it at its end.
 ##  2. The same kind of building met at taxi speed (8 m/s): it must stand
 ##     and stop the aircraft like a wall.
 ##  3. A low pass through a forest at 90 m/s: trees must be felled.
@@ -15,10 +15,10 @@ extends SceneTree
 ##     stop the aircraft in clearly less distance than the concrete, and
 ##     the grass slide must plough a furrow.
 ##  7. A 0.5 GJ impact on grass digs a crater the ground collider follows.
-##  8. A 90 m/s hit into a section of the airport terminal: breached and
-##     brought down in rubble, like a city building.
+##  8. A 90 m/s hit into a section of the airport terminal: breached with a
+##     hole, the rest of the section standing again on cell colliders.
 ##  9. A wreck set down on the terminal roof: the roof gives way under its
-##     weight and the section comes down with it.
+##     weight (a shaft through the floors) and the wreck drops through.
 ## 10. Taxiing into a parked tug at 12 m/s: the tug must turn into a loose
 ##     body and be shoved, not stop the aircraft like a wall.
 
@@ -72,18 +72,20 @@ func _physics_process(dt: float) -> bool:
 	match _scenario:
 		0:
 			if _t > 6.0 and _collapse_note.is_empty():
-				if damage.building_state(_target) != 2:
-					return _fail("a 140 m/s hit left the building standing (state %d)" % damage.building_state(_target))
+				if damage.building_state(_target) == 0:
+					return _fail("a 140 m/s hit left the building untouched")
+				if damage.building_holes(_target) < 1:
+					return _fail("a 140 m/s hit made no hole in the building")
 				if broken < 6:
 					return _fail("a 140 m/s building hit broke only %d joints" % broken)
 				var into := _aircraft.root_part.global_position.x - damage.building_bounds(_target).position.x
-				_collapse_note = "building hit: collapsed, %d/%d joints, root %.0f -> %.0f m/s, %.0f m in" % [
-						broken, _aircraft.parts.size() - 1, _start_speed, speed, into]
+				_collapse_note = "building hit: %s, %d holes, %d/%d joints, root %.0f -> %.0f m/s, %.0f m in" % [
+						"top fell" if damage.building_state(_target) == 2 else "hole, rest stands",
+						damage.building_holes(_target), broken, _aircraft.parts.size() - 1, _start_speed, speed, into]
 			elif not _collapse_note.is_empty() and (damage.rubble.flying_count == 0 or _t > 30.0):
 				var rubble := damage.rubble
-				if rubble.spawned_total < 20 or rubble.shattered_total < 1:
-					return _fail("the building came down in only %d rubble blocks, %d shattered" % [
-							rubble.spawned_total, rubble.shattered_total])
+				if rubble.spawned_total < 8:
+					return _fail("the building threw off only %d rubble blocks" % rubble.spawned_total)
 				if rubble.flying_count > 0:
 					return _fail("%d rubble blocks still moving 24 s after the collapse" % rubble.flying_count)
 				for i: int in rubble.body_count():
@@ -163,17 +165,17 @@ func _physics_process(dt: float) -> bool:
 				_begin(7)
 		7:
 			if _t > 6.0:
-				if damage.building_state(_target) != 2:
-					return _fail("a 90 m/s hit left the terminal standing (state %d, root %s, %d joints)" % [damage.building_state(_target), _aircraft.root_part.global_position, broken])
+				if damage.building_state(_target) == 0 or damage.building_holes(_target) < 1:
+					return _fail("a 90 m/s hit left the terminal intact (state %d, root %s, %d joints)" % [damage.building_state(_target), _aircraft.root_part.global_position, broken])
 				var blocks := damage.rubble.spawned_total - _rubble_before
-				if blocks < 20:
-					return _fail("the terminal came down in only %d rubble blocks" % blocks)
-				_summary.append("terminal hit: collapsed, %d blocks, %d joints" % [blocks, broken])
+				_summary.append("terminal hit: %s, %d holes, %d blocks, %d joints" % [
+						"top fell" if damage.building_state(_target) == 2 else "hole, rest stands (state %d)" % damage.building_state(_target),
+						damage.building_holes(_target), blocks, broken])
 				_begin(8)
 		8:
 			if _t > 4.0:
-				if damage.building_state(_target) != 2:
-					return _fail("a wreck lying on the terminal roof left it standing (state %d)" % damage.building_state(_target))
+				if damage.building_state(_target) == 0 or damage.building_holes(_target) < 1:
+					return _fail("a wreck lying on the terminal roof left it intact (state %d)" % damage.building_state(_target))
 				var low := INF
 				for part: AircraftPart in _aircraft.parts:
 					low = minf(low, part.xf.origin.y)

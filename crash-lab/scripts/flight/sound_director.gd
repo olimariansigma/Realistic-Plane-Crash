@@ -42,6 +42,7 @@ var _last_hit: PackedFloat32Array = PackedFloat32Array()
 var _last_clatter: float = -10.0
 var _last_tree: float = -10.0
 var _last_rubble: float = -10.0
+var _last_spall: float = -10.0
 ## Sounds still on their way to the listener: [due time, key, position, level, pitch].
 var _pending: Array = []
 var _gear_down: PackedByteArray = PackedByteArray()
@@ -107,6 +108,7 @@ func setup(aircraft: Aircraft, director: CrashDirector, recorder: CrashRecorder)
 	if damage != null:
 		damage.building_breached.connect(_on_building_breached)
 		damage.building_collapsed.connect(_on_building_collapsed)
+		damage.building_spalled.connect(_on_building_spalled)
 		damage.tree_felled.connect(_on_tree_felled)
 		if damage.rubble != null:
 			damage.rubble.shattered.connect(_on_rubble_shattered)
@@ -302,6 +304,15 @@ func _on_building_breached(pos: Vector3, velocity: Vector3, _color: Color) -> vo
 	var level := clampf(0.5 + velocity.length() / 160.0, 0.5, 1.2)
 	_play_far("crunch", pos, level, 0.7)
 	_play_far("glass", pos, level * 0.8, randf_range(0.85, 1.1))
+
+
+## The aircraft going on through a building: more breaking concrete (not on
+## every step: it goes in 4 m at a time at speed).
+func _on_building_spalled(pos: Vector3, velocity: Vector3, _color: Color) -> void:
+	if _clock - _last_spall < 0.3:
+		return
+	_last_spall = _clock
+	_play_far("crunch", pos, clampf(0.4 + velocity.length() / 200.0, 0.4, 0.9), randf_range(0.6, 0.9))
 
 
 ## A building coming down: a long low rumble, lower the bigger it is.

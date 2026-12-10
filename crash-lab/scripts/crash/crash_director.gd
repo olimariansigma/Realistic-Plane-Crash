@@ -102,6 +102,7 @@ func setup(target: Aircraft, quality: int, max_debris: int) -> void:
 	if damage != null:
 		damage.building_breached.connect(_on_building_breached)
 		damage.building_collapsed.connect(_on_building_collapsed)
+		damage.building_spalled.connect(_on_building_spalled)
 		damage.support_lost.connect(_on_support_lost)
 		damage.tree_felled.connect(_on_tree_felled)
 		damage.tank_ruptured.connect(_on_tank_ruptured)
@@ -257,6 +258,13 @@ func _show_fireball(instant: bool, pos: Vector3, velocity: Vector3, kg: float) -
 func _on_building_breached(pos: Vector3, velocity: Vector3, color: Color) -> void:
 	debris.spawn_burst(pos, velocity * 0.35, 9.0, 6, color)
 	fx.burst_dust(pos, 4.5)
+
+
+## More of a wall giving way where the aircraft goes on in: a puff of dust and
+## a few fragments.
+func _on_building_spalled(pos: Vector3, velocity: Vector3, color: Color) -> void:
+	debris.spawn_burst(pos, velocity * 0.25, 6.0, 3, color)
+	fx.burst_dust(pos, 3.0)
 
 
 ## A building coming down: dust boiling out at the foot and along its height.

@@ -63,6 +63,7 @@ const RUBBLE_BY_QUALITY: Array[int] = [64, 112, 160]
 var terrain: TerrainDamage
 var _phys: PhysicsMaterial
 var _forests: Array[Vector4] = []
+var _trees: WorldTrees
 
 
 func _ready() -> void:
@@ -80,6 +81,7 @@ func _ready() -> void:
 	_build_sky()
 	_build_clouds()
 	var trees := WorldTrees.new()
+	_trees = trees
 	var boxes := WorldBoxes.new()
 	_plan_forests()
 	_build_ground()
@@ -153,6 +155,9 @@ func set_weather(preset: int, wind: Vector3) -> void:
 	_cloud_cover = CLOUD_COVER[p]
 	# The wind at the cloud base, from the 1/7 power law up to 600 m.
 	_cloud_drift = Vector2(wind.x, wind.z) * pow(60.0, 1.0 / 7.0)
+	# Crowns sway from a breath of wind (calm) to a storm lean.
+	if _trees != null:
+		_trees.set_wind(0.12 + wind.length() / 18.0)
 	var gloom := float(p) / 4.0
 	environment.fog_density = lerpf(0.00006, 0.00016, gloom * gloom)
 	environment.fog_light_color = Color(0.68, 0.76, 0.86).lerp(Color(0.6, 0.64, 0.7), gloom)

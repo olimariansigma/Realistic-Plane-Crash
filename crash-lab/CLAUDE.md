@@ -77,10 +77,11 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
    roof, cave in under a wreck lying on them and come down in rubble.
    Every building and rooftop unit is solid; parked vehicles turn into
    loose bodies when hit. A "Custom altitude" start (hangar, 10-12000 m).
-   Collapses as they happen: the storeys below the hole stand as a broken
-   stump, wide buildings pancake, slender ones topple, the crushed part is
-   a low mound, falling floors break up on landing, and debris resting on
-   a building falls when it goes.
+   Damage is local: an aircraft cuts a hole where it goes through and the
+   rest of the building stands (colliders and all); only a building that
+   has lost most of a storey's section drops what is above it (stump below,
+   top pancakes or topples), falling floors break up on landing, and debris
+   resting on a building falls when what held it up goes.
 
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
@@ -385,8 +386,9 @@ built is marked *(planned)*.
     (so joints break), against horizontal motion only (the wreck then drops
     through the smashed floors), parts directly behind another one in the
     same building get 0.2 of it, wings and tail surfaces count as plates
-    (their hull box is several times thicker than the panel), and the building collapses after absorbing
-    1500 J per cubic metre of its solid volume (see Demolition below).
+    (their hull box is several times thicker than the panel). A building
+    no longer collapses whole after absorbing energy (the old 1500 J per
+    cubic metre): see Local damage below.
     Overlap, breach and crushing are tested against the building's own
     boxes or volumes (`_solid_of`), not its bounds: a control tower's
     bounds are its 26 m base all the way up, and a wing passing beside the
@@ -434,9 +436,42 @@ built is marked *(planned)*.
     crater may take over the oldest furrow-only slot when all are in use.
     Measured: A320 belly slide on grass unchanged (831 m, 6.5 g, 0 joints,
     ~1500 m of furrow); a 0.5 GJ vertical hit digs a 3 m deep crater.
+  - Local damage (`WorldDamage`, `shaders/building_holes.gdshaderinc`,
+    `world_building_damaged.gdshader`, `world_solid_damaged.gdshader`). A
+    breached building is not replaced by rubble; it gets holes. While
+    parts are inside it, each part group (kind x side: fuselage, each wing,
+    each tail surface, engines) grows an axis-aligned hole box that merges
+    the part's swept box plus 0.9 m (`_grow_hole`; a new box when merging
+    would triple the volume, 10 per building, 48 in the shader at once,
+    the oldest recycled). The shader of a hit building is swapped for its
+    damaged variant (a second MultiMesh of 640 instances for city boxes,
+    the node's `material_override` for airport structures; both
+    `cull_disabled`): a fragment inside a hole (box distance plus noise
+    for a ragged edge) is discarded, the inside of the shell shows through
+    it (dark, floor lines, lit near the opening), the rim is scorched.
+    Rubble comes off every 4 m the aircraft goes further in
+    (`building_spalled`, 4 pieces, 40 per building) on top of the 8 at
+    the breach. Colliders: breached, a building has none while the
+    aircraft is in it (so it can go in); after 1.5 s with nothing faster
+    than 3 m/s within 6 m (`_physics_process`), `_stand_up` gives it back a
+    `Standing<id>` StaticBody3D of box cells (6 m, at most 100 per box,
+    from the original volumes) minus every cell touching a hole or a part
+    of the wreck: state 3, standing, solid, with the hole through it. A
+    fast part meeting it again breaches it again (state 1). A wreck lying
+    on a roof (weight over contact area above 3 % of the crush pressure)
+    cuts a shaft its footprint wide through all the floors (`_cave_in`).
+    Whole-building collapse happens only through `_section_lost`: at each
+    storey (3.6 m) the hole boxes are tested against a 4 x 4 sample grid
+    of each solid box; the lowest storey with under 30 %
+    (`LOSS_COLLAPSE`) of its section left loses everything above it, and
+    `_break_up` stands the storeys below as a stump. A wing slot across a
+    narrow tower takes its top off; a hole through a wide terminal does
+    not. Not modelled: floors and walls inside (the shell is hollow), the
+    crush force dropping where a hole already is (a second pass through
+    the same tunnel meets the full pressure again).
   - Demolition (`RubblePool`, 64 / 112 / 160 bodies by quality, one
-    MultiMesh drawn with the building shader). A collapsing building
-    (`WorldDamage._break_up`) comes apart where it was hit. The breach
+    MultiMesh drawn with the building shader). A building that has lost
+    its section (`WorldDamage._break_up`) comes apart where it was hit. The breach
     stores the hit point, velocity and the bottom of the part that went in.
     The storeys below that (hit from the side, at least 2.5 m) stand as a
     stump: columns about 5 m wide with ragged tops and the facade look,
@@ -713,6 +748,21 @@ Render cost (fixed after "it lags even on my high-end phone"):
   both include `airframe.gdshaderinc`; only the `_cut` variant (with
   `#define CUTAWAY`) has the `discard`, so normal flight keeps early depth
   testing. `AirframeBuilder.set_cutaway_shader()` swaps them.
+- **Trees** (`WorldTrees`, `shaders/world_tree.gdshader`): conifers are a
+  trunk under five irregular 8-sided tiers (96 triangles, dark at the
+  bottom, light at the top), broadleaf trees a flared trunk under four
+  lumpy overlapping crown masses whose grid points are pushed in or out by
+  up to 18 % (`_lumpy`, about 130 triangles); they were 36 and 34
+  triangles of smooth cones and a dome. One shader draws them: leaf clumps
+  from world-position noise (a few decimetres across, sunlit tips
+  yellower, hollows bluer), a ragged silhouette (fragments seen edge-on
+  are discarded where a second noise is low), furrowed bark (UV2.x = 1),
+  cloud shadows like the ground, and sway from the root up (crown moves
+  most, leaves flutter faster), its strength set from the weather preset
+  (`WorldTrees.set_wind`, 0.12 calm .. 1 storm). No LODs: tiles cannot be
+  LOD'd per tree and the felling code addresses one MultiMesh per tile.
+  Not measured on a phone; if forests cost too much, the first thing to cut
+  is the tiers/masses.
 - **Trees** are tiled 1.5 km MultiMeshes drawn to 3.2 km (were one batch
   for the whole map, 208k triangles in view). Glow only at high quality.
   Buildings cast no shadows. `max_physics_steps_per_frame=2`.

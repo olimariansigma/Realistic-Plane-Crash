@@ -17,16 +17,20 @@ extends Node3D
 ## 757 at 240 m/s took about 90 m of the Pentagon's heavy reinforced
 ## concrete to stop (2.9 GJ over ~30 m^2 of section: ~1 MPa). Light sheds
 ## 0.06 MPa, glass-clad steel frames 0.15, brick 0.2, concrete frames 0.35.
-## Once a building has absorbed COLLAPSE_ENERGY per cubic metre of its volume
-## it collapses, in a cloud of dust. With a RubblePool (the game) it comes
-## apart for real (`_break_up`): the storeys below the hole the aircraft
-## punched stand as a broken stump (with the hole through it), the floors
-## above lose their support and come down. A wide building pancakes: its
-## floors drop and break up on what is left. A slender one (a control tower)
-## topples the way it was hit, in a few big pieces that break up where they
-## land. What is crushed lies in a low mound of broken concrete around the
-## foot (drawn pieces with one static collider). Without a pool it settles
-## into a drawn rubble heap.
+## Only what is hit is destroyed. As parts go through a building each part
+## group cuts a hole (an axis-aligned box that follows its path, `_grow_hole`),
+## drawn by the damaged variant of the building shader (what lies inside a
+## hole is discarded, the dark inside of the shell shows, the rim is scorched)
+## and thrown off as rubble. Once the aircraft has gone quiet the rest of the
+## building gets colliders again, cut into cells with none where a hole is
+## (`_stand_up`), so it stands, solid, with the hole through it. A building
+## collapses only when a storey has lost too much of its section
+## (`_section_lost`: less than LOSS_COLLAPSE of it left): everything above
+## that storey comes down (`_break_up`), the storeys below stand as a stump.
+## A wide building takes a hole; a slender one (a control tower) loses its
+## top, which topples the way it was hit. What is crushed lies in a low mound
+## of broken concrete around the foot (drawn pieces with one static
+## collider). Without a pool it settles into a drawn rubble heap.
 ##
 ## Trees. Any part sweeping through a trunk below the crown top snaps it
 ## (TREE_ENERGY * scale^3, ~40 kJ for a mid-size tree, the energy to break a
@@ -38,6 +42,8 @@ extends Node3D
 
 signal building_breached(world_pos: Vector3, velocity: Vector3, color: Color)
 signal building_collapsed(center: Vector3, size: Vector3, color: Color)
+## More of a breached building is giving way where the aircraft goes on in.
+signal building_spalled(world_pos: Vector3, velocity: Vector3, color: Color)
 signal tree_felled(world_pos: Vector3, velocity: Vector3, height: float)
 signal tank_ruptured(world_pos: Vector3, fuel_kg: float)
 ## Whatever rested in `box` lost its support (a building came down): loose
@@ -49,8 +55,34 @@ const CRUSH_GLASS := 1.5e5
 const CRUSH_CONCRETE := 3.5e5
 const CRUSH_BRICK := 2.0e5
 const CRUSH_SHED := 0.6e5
-## Energy (J per m^3 of building) that brings a breached building down.
+## Energy (J per m^3 of building) that used to bring a breached building down
+## whole; now only kept as the figure the absorbed-energy statistic is read
+## against. A building falls by losing its section (LOSS_COLLAPSE).
 const COLLAPSE_ENERGY := 1500.0
+## Local damage. A hole grows by merging the swept box of a part group
+## (grown by HOLE_MARGIN) and starts a new box when that would more than
+## triple its volume; a shader holds HOLE_SLOTS of them at once.
+const HOLE_SLOTS := 48
+const HOLE_MARGIN := 0.9
+const HOLE_RAGGED := 0.7
+const HOLES_PER_BUILDING := 10
+## A storey whose remaining solid section falls below this share loses
+## everything above it.
+const LOSS_COLLAPSE := 0.3
+const STOREY := 3.6
+## New rubble every this many metres the aircraft goes on into a building,
+## at most SPALL_MAX pieces for one building.
+const SPALL_STEP := 4.0
+const SPALL_CHUNKS := 4
+const SPALL_MAX := 40
+## A breached building stands up again (cell colliders) once nothing
+## faster than QUIET_SPEED has been near it for QUIET_TICKS.
+const QUIET_TICKS := 90
+const QUIET_SPEED := 3.0
+const CELL_SIZE := 6.0
+const CELL_MAX := 100
+## Instances the damaged variant of the building MultiMesh can hold.
+const DAMAGED_CAP := 640
 const COLLAPSE_TIME := 3.5
 ## Rubble heap height as a share of the building's (the drawn fallback).
 const RUBBLE_SHARE := 0.14
@@ -110,7 +142,8 @@ var _b_vols: Array = []
 var _b_bodies: Array = []
 var _b_pressure: PackedFloat32Array = PackedFloat32Array()
 var _b_color: PackedColorArray = PackedColorArray()
-## 0 intact, 1 breached, 2 collapsing/collapsed.
+## 0 intact, 1 breached (no colliders while the aircraft is in it), 2
+## collapsing/collapsed, 3 damaged and standing again (cell colliders).
 var _b_state: PackedByteArray = PackedByteArray()
 var _b_absorbed: PackedFloat32Array = PackedFloat32Array()
 ## Where and how it was breached: the hit point, the velocity, the bottom of
@@ -128,11 +161,45 @@ var _b_solid_vol: PackedFloat32Array = PackedFloat32Array()
 ## Overlap volume found by the last `_overlap` call.
 var _overlap_total: float = 0.0
 var _b_grid: Dictionary = {}
+## Local damage per building: its hole slots, the cell colliders it stands
+## on after a hit, quiet ticks since the aircraft left it, the damaged
+## MultiMesh instances its boxes were moved to, the distance into it the
+## last rubble was thrown at, and how many pieces that was.
+var _b_holes: Array = []
+var _b_cells: Array = []
+var _b_quiet: PackedInt32Array = PackedInt32Array()
+var _b_dmg: Array = []
+var _b_dmg_shown: PackedByteArray = PackedByteArray()
+var _b_spall_at: PackedFloat32Array = PackedFloat32Array()
+var _b_spall_n: PackedInt32Array = PackedInt32Array()
+var _b_changed: PackedByteArray = PackedByteArray()
 var _b_top: float = 0.0
 var _boxes: MultiMesh
 var _box_src: WorldBoxes
 ## Pristine transforms and colours of every box touched, for the replay.
 var _box_saved: Dictionary = {}
+# Holes (shader data and the boxes they are): the slot's owner building and
+# the key (building, part group) that keeps growing it.
+var _hole_a: PackedVector4Array = PackedVector4Array()
+var _hole_b: PackedVector4Array = PackedVector4Array()
+var _hole_box: Array[AABB] = []
+var _hole_owner: PackedInt32Array = PackedInt32Array()
+var _hole_key: PackedInt32Array = PackedInt32Array()
+var _hole_count: int = 0
+var _hole_ring: int = 0
+var _hole_keys: Dictionary = {}
+var _hole_dirty: bool = false
+var _hole_flush: int = -100
+var _dmg_mm: MultiMesh
+var _dmg_next: int = 0
+var _dmg_building_mat: ShaderMaterial
+var _dmg_solid_mat: ShaderMaterial
+var _node_orig_mat: Dictionary = {}
+## Breached buildings waiting for the aircraft to leave, and the ones it was
+## near this tick.
+var _breached: Dictionary = {}
+var _touched: Dictionary = {}
+var _last_aircraft: WeakRef
 # Collapse animations: building id -> seconds since it started.
 var _collapsing: Dictionary = {}
 
@@ -185,6 +252,7 @@ const ROOF_CONTACT := 0.25
 var _roof_weight: Dictionary = {}
 var _roof_area: Dictionary = {}
 var _roof_part: Dictionary = {}
+var _roof_box: Dictionary = {}
 ## Each part's summed share of being inside buildings this tick: a part
 ## across the seam of two adjoining buildings (terminal sections) meets the
 ## crush pressure once, split between them, not once from each.
@@ -201,6 +269,21 @@ var _v_aabb: Array[AABB] = []
 var _v_hit: PackedByteArray = PackedByteArray()
 var _v_grid: Dictionary = {}
 var vehicles_hit: int = 0
+
+
+func _init() -> void:
+	_hole_a.resize(HOLE_SLOTS)
+	_hole_b.resize(HOLE_SLOTS)
+	_hole_owner.resize(HOLE_SLOTS)
+	_hole_owner.fill(-1)
+	_hole_key.resize(HOLE_SLOTS)
+	_hole_key.fill(-1)
+	_hole_box.resize(HOLE_SLOTS)
+	_dmg_building_mat = ShaderMaterial.new()
+	_dmg_building_mat.shader = load("res://shaders/world_building_damaged.gdshader") as Shader
+	_dmg_solid_mat = ShaderMaterial.new()
+	_dmg_solid_mat.shader = load("res://shaders/world_solid_damaged.gdshader") as Shader
+	set_physics_process(false)
 
 
 func _enter_tree() -> void:
@@ -232,6 +315,14 @@ func add_building(boxes: PackedInt32Array, bodies: Array, bounds: AABB, pressure
 	_b_hit_low.append(bounds.position.y)
 	_b_solid.append([])
 	_b_solid_vol.append(0.0)
+	_b_holes.append(PackedInt32Array())
+	_b_cells.append(null)
+	_b_quiet.append(0)
+	_b_dmg.append(PackedInt32Array())
+	_b_dmg_shown.append(0)
+	_b_spall_at.append(0.0)
+	_b_spall_n.append(0)
+	_b_changed.append(0)
 	_b_top = maxf(_b_top, bounds.end.y)
 	_grid_insert(_b_grid, bounds, BUILDING_CELL, id)
 
@@ -262,6 +353,7 @@ func attach_box(index: int, body: StaticBody3D, extent: AABB) -> void:
 func set_box_multimesh(mm: MultiMesh, source: WorldBoxes) -> void:
 	_boxes = mm
 	_box_src = source
+	_make_damaged_layer()
 
 
 ## One tree: its MultiMesh, instance index, the instance transform, the
@@ -337,6 +429,21 @@ func building_state(id: int) -> int:
 	return _b_state[id]
 
 
+## Holes punched in building `id` so far.
+func building_holes(id: int) -> int:
+	var n := 0
+	for slot: int in _b_holes[id]:
+		if _hole_owner[slot] == id:
+			n += 1
+	return n
+
+
+## The cell colliders building `id` stands on after a hit, or null.
+func building_cells(id: int) -> StaticBody3D:
+	var body := _b_cells[id] as StaticBody3D
+	return body if body != null and is_instance_valid(body) else null
+
+
 func building_has_collider(id: int) -> bool:
 	return not (_b_bodies[id] as Array).is_empty()
 
@@ -350,10 +457,12 @@ func tank_bounds(i: int) -> AABB:
 ## Called by the aircraft every physics tick, after the structure monitor
 ## has read last tick's forces and before this tick's are applied.
 func interact(aircraft: Aircraft, dt: float) -> void:
+	_last_aircraft = weakref(aircraft)
 	_inside.clear()
 	_roof_weight.clear()
 	_roof_area.clear()
 	_roof_part.clear()
+	_roof_box.clear()
 	_part_share.clear()
 	for part: AircraftPart in aircraft.parts:
 		if part.sleeping:
@@ -376,10 +485,10 @@ func interact(aircraft: Aircraft, dt: float) -> void:
 		_crush_all(aircraft, id, _inside[id], dt)
 	for id: int in _roof_weight:
 		var area := maxf(_roof_area[id], 1.0)
-		if _b_state[id] == 0 and _roof_weight[id] / area > _b_pressure[id] * ROOF_LOAD_SHARE:
-			# The roof caves in and takes the building with it.
-			_breach(id, _roof_part[id], Vector3.DOWN)
-			_collapse(id, aircraft)
+		if (_b_state[id] == 0 or _b_state[id] == 3) and _roof_weight[id] / area > _b_pressure[id] * ROOF_LOAD_SHARE:
+			# The floors under the wreck give way: a shaft of its footprint.
+			_cave_in(id, _roof_part[id], _roof_box[id])
+	_flush_holes()
 
 
 ## The part's oriented hull box as a world-axis box.
@@ -414,7 +523,9 @@ func _hit_buildings(part: AircraftPart, v: Vector3, dt: float) -> void:
 					continue
 				_seen[id] = true
 				var bounds := _b_aabb[id]
-				if _b_state[id] == 0:
+				if _b_state[id] == 1 and speed > QUIET_SPEED and _part_box.grow(6.0).intersects(bounds):
+					_touched[id] = true
+				if _b_state[id] == 0 or _b_state[id] == 3:
 					if speed < BREACH_SPEED:
 						_on_roof(id, part, bounds)
 						continue
@@ -483,10 +594,18 @@ func _on_roof(id: int, part: AircraftPart, bounds: AABB) -> void:
 	_roof_weight[id] = float(_roof_weight.get(id, 0.0)) + part.mass * 9.81
 	_roof_area[id] = float(_roof_area.get(id, 0.0)) + w * d * ROOF_CONTACT
 	_roof_part[id] = part
+	_roof_box[id] = (_roof_box[id] as AABB).merge(_part_box) if _roof_box.has(id) else _part_box
 
 
 func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
+	if _b_state[id] == 3:
+		_free_cells(id)
 	_b_state[id] = 1
+	_breached[id] = true
+	_b_quiet[id] = 0
+	_b_spall_at[id] = 0.0
+	set_physics_process(true)
+	_show_damaged_once(id)
 	for body: Variant in _b_bodies[id]:
 		var sb := body as StaticBody3D
 		if sb != null:
@@ -505,18 +624,18 @@ func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
 ## Facade and floor pieces knocked loose where a part breaks in: loose
 ## rubble around the hole, carried along with the hit. Long before a big
 ## building comes down, the breach shows.
-func _blow_out(id: int, part: AircraftPart, v: Vector3, at: Vector3) -> void:
+func _blow_out(id: int, part: AircraftPart, v: Vector3, at: Vector3, count: int = BREACH_CHUNKS) -> void:
 	if rubble == null or part == null:
 		return
 	var pbox := _world_aabb(part).grow(0.5)
 	var parts: Array[AABB] = [pbox]
 	var rng := RandomNumberGenerator.new()
-	rng.seed = id * 31 + 7
+	rng.seed = id * 31 + 7 + _b_spall_n[id] * 977
 	var speed := v.length()
 	var dir := v / maxf(speed, 0.1)
 	var r := pbox.size.length() * 0.5 + 1.0
 	var col := _b_color[id].lerp(Color(0.42, 0.4, 0.37), 0.3)
-	for n: int in BREACH_CHUNKS:
+	for n: int in count:
 		var off := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.6, 1.0), rng.randf_range(-1.0, 1.0))
 		off -= dir * off.dot(dir)
 		if off.length_squared() < 0.01:
@@ -596,8 +715,17 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 		var energy := f * speed * dt
 		_b_absorbed[id] += energy
 		aircraft.obstacle_hit(part, at, dir * -f * dt, energy, speed)
-	if _b_state[id] == 1 and _b_absorbed[id] >= COLLAPSE_ENERGY * _b_solid_vol[id]:
-		_collapse(id, aircraft)
+	if _b_state[id] == 1:
+		for i: int in n:
+			var part: AircraftPart = entries[i][0]
+			if Vector2(part.lin_vel.x, part.lin_vel.z).length() > QUIET_SPEED or absf(part.lin_vel.y) > ROOF_SPEED:
+				_grow_hole(id, aircraft, part, entries[i][1])
+		# Has it lost the section that holds the rest up?
+		if _b_changed[id] == 1 and (Engine.get_physics_frames() + id) % 6 == 0:
+			_b_changed[id] = 0
+			var lost := _section_lost(id)
+			if lost < INF:
+				_collapse(id, aircraft, lost)
 
 
 ## Building `id`'s solid volumes as world boxes (see `_b_solid`).
@@ -657,14 +785,16 @@ func _frontal_area(part: AircraftPart, dir: Vector3) -> float:
 	return 0.7 * (absf(local.x) * s.y * s.z + absf(local.y) * s.x * s.z + absf(local.z) * s.x * s.y)
 
 
-func _collapse(id: int, aircraft: Aircraft) -> void:
+func _collapse(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
+	_free_cells(id)
+	_breached.erase(id)
 	_b_state[id] = 2
 	buildings_collapsed += 1
 	if rubble != null and (_boxes != null or not (_b_nodes[id] as Array).is_empty()):
 		_hide_building(false, id)
 		if record.is_valid():
 			record.call(_hide_building.bind(id))
-		_break_up(id, aircraft)
+		_break_up(id, aircraft, lost_at)
 		var box := _b_aabb[id].grow(2.0)
 		box.size.y += 4.0
 		rubble.wake_in(box)
@@ -688,7 +818,7 @@ func _collapse(id: int, aircraft: Aircraft) -> void:
 ## land on. A slender one topples about the far edge of its stump, the way
 ## it was hit, in big pieces. A roof caving in leaves no stump. Stump and
 ## mound are drawn pieces with one static collider between them.
-func _break_up(id: int, aircraft: Aircraft) -> void:
+func _break_up(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
 	var bounds := _b_aabb[id]
 	var base_y := bounds.position.y
 	var full := bounds.size.y
@@ -697,7 +827,10 @@ func _break_up(id: int, aircraft: Aircraft) -> void:
 	var speed := hit_v.length()
 	var dir := flat.normalized() if flat.length_squared() > 1.0 else Vector3.ZERO
 	var stump_top := base_y
-	if dir != Vector3.ZERO and flat.length() > absf(hit_v.y):
+	if lost_at > -1.0e8:
+		# The section gave out at this height: what is below stands.
+		stump_top = clampf(lost_at - 0.5, base_y, base_y + full * 0.85)
+	elif dir != Vector3.ZERO and flat.length() > absf(hit_v.y):
 		stump_top = clampf(_b_hit_low[id] - 0.5, base_y, base_y + full * 0.8)
 	if stump_top - base_y < STUMP_MIN:
 		stump_top = base_y
@@ -1015,6 +1148,7 @@ static func _clear_of(boxes: Array[AABB], basis: Basis, size: Vector3, at: Vecto
 
 ## Takes building `id` off the map (its rubble blocks stand in for it).
 func _hide_building(_instant: bool, id: int) -> void:
+	_hide_damaged(id)
 	for node: Variant in _b_nodes[id]:
 		(node as Node3D).visible = false
 	for k: int in _b_boxes[id]:
@@ -1156,9 +1290,335 @@ func _hit_tanks(part: AircraftPart, v: Vector3) -> void:
 			tank_ruptured.emit(Vector3(c.x, _tank_aabb[i].position.y + 4.0, c.z), TANK_FUEL)
 
 
+# ------------------------------------------------------------ local damage
+
+## The MultiMesh the boxes of a hit building move to: the same box mesh drawn
+## by the damaged variant of the building shader.
+func _make_damaged_layer() -> void:
+	var box := BoxMesh.new()
+	box.material = _dmg_building_mat
+	_dmg_mm = MultiMesh.new()
+	_dmg_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_dmg_mm.use_colors = true
+	_dmg_mm.use_custom_data = true
+	_dmg_mm.mesh = box
+	_dmg_mm.instance_count = DAMAGED_CAP
+	for i: int in DAMAGED_CAP:
+		_dmg_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0.0, -3000.0, 0.0)))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "DamagedBuildings"
+	mmi.multimesh = _dmg_mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mmi.custom_aabb = AABB(Vector3(-20000.0, -100.0, -20000.0), Vector3(40000.0, 1000.0, 40000.0))
+	add_child(mmi)
+
+
+## Building `id` is drawn by the damaged shader from its first hit on (once).
+func _show_damaged_once(id: int) -> void:
+	if _b_dmg_shown[id] == 1:
+		return
+	_b_dmg_shown[id] = 1
+	var slots := PackedInt32Array()
+	if _dmg_mm != null and not (_b_boxes[id] as PackedInt32Array).is_empty():
+		for _k: int in (_b_boxes[id] as PackedInt32Array).size():
+			if _dmg_next >= DAMAGED_CAP:
+				break
+			slots.append(_dmg_next)
+			_dmg_next += 1
+	_b_dmg[id] = slots
+	_show_damaged(false, id)
+	if record.is_valid():
+		record.call(_show_damaged.bind(id))
+
+
+func _show_damaged(_instant: bool, id: int) -> void:
+	for node: Variant in _b_nodes[id]:
+		var mi := node as MeshInstance3D
+		if mi == null:
+			continue
+		if not _node_orig_mat.has(mi):
+			_node_orig_mat[mi] = mi.material_override
+		mi.material_override = _dmg_solid_mat
+	var slots: PackedInt32Array = _b_dmg[id]
+	var boxes: PackedInt32Array = _b_boxes[id]
+	for n: int in mini(slots.size(), boxes.size()):
+		var k := boxes[n]
+		_save_box(k)
+		_dmg_mm.set_instance_transform(slots[n], _box_saved[k][0])
+		_dmg_mm.set_instance_color(slots[n], _box_saved[k][1])
+		_dmg_mm.set_instance_custom_data(slots[n], _box_src.custom_of(k))
+		_boxes.set_instance_transform(k, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001),
+				(_box_saved[k][0] as Transform3D).origin))
+
+
+func _hide_damaged(id: int) -> void:
+	if _dmg_mm == null:
+		return
+	for j: int in (_b_dmg[id] as PackedInt32Array):
+		_dmg_mm.set_instance_transform(j, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0.0, -3000.0, 0.0)))
+
+
+## Shader data for the holes (also what the replay writes back).
+func _set_visual_holes(_instant: bool, a: PackedVector4Array, b: PackedVector4Array, n: int) -> void:
+	if a.size() < HOLE_SLOTS:
+		a = a.duplicate()
+		a.resize(HOLE_SLOTS)
+		b = b.duplicate()
+		b.resize(HOLE_SLOTS)
+	for mat: ShaderMaterial in [_dmg_building_mat, _dmg_solid_mat]:
+		if mat != null:
+			mat.set_shader_parameter(&"hole_a", a)
+			mat.set_shader_parameter(&"hole_b", b)
+			mat.set_shader_parameter(&"hole_count", n)
+
+
+## Sends changed holes to the shaders and the recorder, at most every third tick.
+func _flush_holes() -> void:
+	if not _hole_dirty:
+		return
+	var frame := Engine.get_physics_frames()
+	if frame - _hole_flush < 3:
+		set_process(true)
+		return
+	_hole_flush = frame
+	_hole_dirty = false
+	var a := _hole_a.duplicate()
+	var b := _hole_b.duplicate()
+	_set_visual_holes(false, a, b, _hole_count)
+	if record.is_valid():
+		record.call(_set_visual_holes.bind(a, b, _hole_count))
+
+
+func _set_hole(slot: int, box: AABB) -> void:
+	_hole_box[slot] = box
+	var c := box.get_center()
+	var h := box.size * 0.5
+	_hole_a[slot] = Vector4(c.x, c.y, c.z, HOLE_RAGGED)
+	_hole_b[slot] = Vector4(h.x, h.y, h.z, 0.0)
+	_hole_dirty = true
+
+
+## A free hole slot for building `id` (the oldest one is taken over when
+## all are in use).
+func _new_hole(id: int, key: int, box: AABB) -> int:
+	var slot := _hole_count
+	if _hole_count < HOLE_SLOTS:
+		_hole_count += 1
+	else:
+		slot = _hole_ring
+		_hole_ring = (_hole_ring + 1) % HOLE_SLOTS
+	_hole_owner[slot] = id
+	_hole_key[slot] = key
+	_hole_keys[key] = slot
+	var list: PackedInt32Array = _b_holes[id]
+	list.append(slot)
+	_b_holes[id] = list
+	_set_hole(slot, box)
+	return slot
+
+
+## Part group of `part`: its kind and which side of the aircraft it is on, so
+## fuselage sections, each wing, each tail surface and the engines cut their
+## own holes (a wing is a slot, the fuselage a tunnel).
+func _part_group(part: AircraftPart, aircraft: Aircraft) -> int:
+	var side := 0
+	if (part.xf.origin - aircraft.root_part.xf.origin).dot(aircraft.root_part.xf.basis.x) > 0.0:
+		side = 1
+	return int(part.def.kind) * 2 + side
+
+
+## `part` (world box `box`) is inside building `id`: the hole its group cuts
+## grows to hold it, rubble comes off the new edge.
+func _grow_hole(id: int, aircraft: Aircraft, part: AircraftPart, box: AABB) -> void:
+	var vis := box.grow(HOLE_MARGIN).intersection(_b_aabb[id].grow(0.3))
+	if vis.size.x <= 0.0 or vis.size.y <= 0.0 or vis.size.z <= 0.0:
+		return
+	var key := id * 16 + _part_group(part, aircraft)
+	var slot: int = _hole_keys.get(key, -1)
+	if slot >= 0 and (_hole_owner[slot] != id or _hole_key[slot] != key):
+		slot = -1
+	if slot < 0:
+		_new_hole(id, key, vis)
+		_b_changed[id] = 1
+	else:
+		var old := _hole_box[slot]
+		var merged := old.merge(vis)
+		if merged.get_volume() > 3.0 * maxf(old.get_volume(), vis.get_volume()) \
+				and building_holes(id) < HOLES_PER_BUILDING:
+			_new_hole(id, key, vis)
+			_b_changed[id] = 1
+		elif merged.size.distance_to(old.size) > 0.25 or merged.position.distance_to(old.position) > 0.25:
+			_set_hole(slot, merged)
+			_b_changed[id] = 1
+	# Rubble thrown off as the aircraft goes further in.
+	var reach := box.get_center().distance_to(_b_hit_at[id])
+	if reach - _b_spall_at[id] > SPALL_STEP and _b_spall_n[id] < SPALL_MAX:
+		_b_spall_at[id] = reach
+		_b_spall_n[id] += SPALL_CHUNKS
+		var v := part.lin_vel
+		building_spalled.emit(box.get_center(), v, _b_color[id])
+		_blow_out(id, part, v, box.get_center(), SPALL_CHUNKS)
+
+
+## The floors under a wreck lying on the roof give way: a shaft the size of
+## its footprint, from the roof to the ground.
+func _cave_in(id: int, part: AircraftPart, wreck: AABB) -> void:
+	_breach(id, part, Vector3.DOWN)
+	var bounds := _b_aabb[id]
+	var shaft := AABB(Vector3(wreck.position.x - 1.5, bounds.position.y - 0.5, wreck.position.z - 1.5),
+			Vector3(wreck.size.x + 3.0, bounds.size.y + 1.0, wreck.size.z + 3.0)).intersection(bounds.grow(0.3))
+	if shaft.size.x > 0.0 and shaft.size.z > 0.0:
+		_new_hole(id, id * 16 + 15, shaft)
+		_b_changed[id] = 1
+	_flush_holes()
+
+
+## World height of the lowest storey whose solid section has lost more than
+## 1 - LOSS_COLLAPSE of itself to holes (everything above it has nothing
+## to stand on), or INF if none has.
+func _section_lost(id: int) -> float:
+	var holes: Array[AABB] = []
+	var y0 := INF
+	var y1 := -INF
+	for slot: int in (_b_holes[id] as PackedInt32Array):
+		if _hole_owner[slot] == id:
+			var h := _hole_box[slot]
+			holes.append(h)
+			y0 = minf(y0, h.position.y)
+			y1 = maxf(y1, h.end.y)
+	if holes.is_empty():
+		return INF
+	var solids := _solid_of(id)
+	var base := _b_aabb[id].position.y
+	var y := base + STOREY * 0.5 + floorf((y0 - base) / STOREY) * STOREY
+	while y <= y1 + 0.01:
+		var total := 0
+		var free := 0
+		for b: AABB in solids:
+			if y < b.position.y or y > b.end.y:
+				continue
+			for i: int in 4:
+				for k: int in 4:
+					var p := Vector3(b.position.x + (float(i) + 0.5) * 0.25 * b.size.x, y,
+							b.position.z + (float(k) + 0.5) * 0.25 * b.size.z)
+					total += 1
+					var inside := false
+					for h: AABB in holes:
+						if h.has_point(p):
+							inside = true
+							break
+					if not inside:
+						free += 1
+		if total > 0 and float(free) / float(total) < LOSS_COLLAPSE:
+			return y
+		y += STOREY
+	return INF
+
+
+func _free_cells(id: int) -> void:
+	var body := _b_cells[id] as StaticBody3D
+	if body != null and is_instance_valid(body):
+		body.collision_layer = 0
+		body.queue_free()
+	_b_cells[id] = null
+
+
+## The aircraft has gone quiet: the rest of building `id` is solid again,
+## in cells with none where a hole (or a part of the wreck) is.
+func _stand_up(id: int) -> void:
+	_breached.erase(id)
+	var holes: Array[AABB] = []
+	for slot: int in (_b_holes[id] as PackedInt32Array):
+		if _hole_owner[slot] == id:
+			holes.append(_hole_box[slot].grow(0.6))
+	var keep: Array[AABB] = []
+	var ac: Aircraft = _last_aircraft.get_ref() if _last_aircraft != null else null
+	if ac != null:
+		for part: AircraftPart in ac.parts:
+			keep.append(_world_aabb(part).grow(1.5))
+	var body := StaticBody3D.new()
+	body.name = "Standing%d" % id
+	body.collision_layer = 1
+	body.collision_mask = 0
+	if rubble != null:
+		body.physics_material_override = rubble.material()
+	add_child(body)
+	body.global_transform = Transform3D.IDENTITY
+	var shapes := 0
+	for vol: Array in _volumes(id):
+		var xf: Transform3D = vol[0]
+		var size := Vector3(xf.basis.x.length(), xf.basis.y.length(), xf.basis.z.length())
+		var basis := xf.basis.orthonormalized()
+		var cell := maxf(CELL_SIZE, pow(size.x * size.y * size.z / float(CELL_MAX), 1.0 / 3.0))
+		var nx := maxi(1, roundi(size.x / cell))
+		var ny := maxi(1, roundi(size.y / cell))
+		var nz := maxi(1, roundi(size.z / cell))
+		var cs := Vector3(size.x / float(nx), size.y / float(ny), size.z / float(nz))
+		var half := cs * 0.5
+		var ext := Vector3(
+				absf(basis.x.x) * half.x + absf(basis.y.x) * half.y + absf(basis.z.x) * half.z,
+				absf(basis.x.y) * half.x + absf(basis.y.y) * half.y + absf(basis.z.y) * half.z,
+				absf(basis.x.z) * half.x + absf(basis.y.z) * half.y + absf(basis.z.z) * half.z)
+		for a: int in nx:
+			for b: int in ny:
+				for c: int in nz:
+					var local := Vector3((float(a) + 0.5) / float(nx) - 0.5, (float(b) + 0.5) / float(ny) - 0.5,
+							(float(c) + 0.5) / float(nz) - 0.5) * size
+					var centre := xf.origin + basis * local
+					var box := AABB(centre - ext, ext * 2.0)
+					var gone := false
+					for h: AABB in holes:
+						if box.intersects(h):
+							gone = true
+							break
+					if not gone:
+						for p: AABB in keep:
+							if box.intersects(p):
+								gone = true
+								break
+					if gone:
+						continue
+					var shape := BoxShape3D.new()
+					shape.size = cs
+					var cshape := CollisionShape3D.new()
+					cshape.shape = shape
+					cshape.transform = Transform3D(basis, centre)
+					body.add_child(cshape)
+					shapes += 1
+	if shapes == 0:
+		body.queue_free()
+	else:
+		_b_cells[id] = body
+	_b_state[id] = 3
+	# What lay on the part that is gone falls.
+	for h: AABB in holes:
+		var wake := h.grow(1.0)
+		wake.size.y += 4.0
+		if rubble != null:
+			rubble.wake_in(wake)
+		support_lost.emit(wake)
+
+
+## Counts quiet ticks for breached buildings and stands them up again.
+func _physics_process(_delta: float) -> void:
+	for id: int in _breached.keys():
+		if _touched.has(id):
+			_b_quiet[id] = 0
+		else:
+			_b_quiet[id] += 1
+			if _b_quiet[id] >= QUIET_TICKS and _b_state[id] == 1:
+				_stand_up(id)
+	_touched.clear()
+	if _breached.is_empty():
+		set_physics_process(false)
+
+
 func _process(delta: float) -> void:
+	_flush_holes()
 	if _collapsing.is_empty() and _falling.is_empty():
-		set_process(false)
+		if not _hole_dirty:
+			set_process(false)
 		return
 	for id: int in _collapsing.keys():
 		var t: float = _collapsing[id] + delta
@@ -1181,6 +1641,12 @@ func _process(delta: float) -> void:
 func reset_visuals() -> void:
 	_collapsing.clear()
 	_falling.clear()
+	for node: Variant in _node_orig_mat:
+		(node as MeshInstance3D).material_override = _node_orig_mat[node]
+	if _dmg_mm != null:
+		for j: int in _dmg_next:
+			_dmg_mm.set_instance_transform(j, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0.0, -3000.0, 0.0)))
+	_set_visual_holes(false, PackedVector4Array(), PackedVector4Array(), 0)
 	if _boxes != null:
 		for k: int in _box_saved:
 			var saved: Array = _box_saved[k]
