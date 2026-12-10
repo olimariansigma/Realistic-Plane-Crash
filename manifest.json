@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 52,
-	"tag": "v0.1.2-b52",
+	"build": 53,
+	"tag": "v0.1.2-b53",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Buildings are now damaged only where they are hit: a hole through the wall, the rest standing, and only a storey that loses most of its section drops what is above it (a tower loses its cab or top, a terminal just takes a hole). Wrecks on roofs cut a shaft through the floors. New trees: lumpy leafy crowns, layered pines, bark, sway in the wind, cloud shadows.",
+	"notes": "Hits are smoother: a collapse is built over several frames, the standing building keeps far fewer colliders, shaders and sounds are loaded at start. A building that breaks no longer turns into a default one: falling pieces and the stump keep the same windows.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b52.pck",
-			"size": 4157824,
-			"sha256": "85458d1eb9e3ad116ef613716426fbcf0de8ab1629922114de9f2bac186f5098"
+			"file": "crash-lab-android-b53.pck",
+			"size": 4162512,
+			"sha256": "86258a68328c70f295e80930ad5eb24135f46f37f9c3f956ffd0cbf29b5c77f9"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b52.pck",
-			"size": 4157824,
-			"sha256": "280054aced3e52ac3ad77df425e2c4ceac98c025bd05e9e60de51e67f7c68ef2"
+			"file": "crash-lab-windows-b53.pck",
+			"size": 4162512,
+			"sha256": "13d721e821186f5da7796595126d3862afdb02074a0ade6348df4774af829a0f"
 		}
 	},
 	"launcher_files": {
