@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 51,
-	"tag": "v0.1.2-b51",
+	"build": 52,
+	"tag": "v0.1.2-b52",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Crashes are easier to see: thinner dust, smoke and fire fade near the camera, no screen-filling haze. New sounds for collapsing buildings, breaking glass and snapping trees, and distant blasts arrive after the flash. Wreck fires burn down to embers. Building facades are weathered.",
+	"notes": "Buildings are now damaged only where they are hit: a hole through the wall, the rest standing, and only a storey that loses most of its section drops what is above it (a tower loses its cab or top, a terminal just takes a hole). Wrecks on roofs cut a shaft through the floors. New trees: lumpy leafy crowns, layered pines, bark, sway in the wind, cloud shadows.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b51.pck",
-			"size": 4140672,
-			"sha256": "bdd39166507a55a22f0aae2e23b19b427fb9faa09b96d443d0c56fb2566b4905"
+			"file": "crash-lab-android-b52.pck",
+			"size": 4157824,
+			"sha256": "85458d1eb9e3ad116ef613716426fbcf0de8ab1629922114de9f2bac186f5098"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b51.pck",
-			"size": 4140672,
-			"sha256": "b18bf699b0c5bc94b65a850abdda7221db4a657149caa8f5533f757b65090df1"
+			"file": "crash-lab-windows-b52.pck",
+			"size": 4157824,
+			"sha256": "280054aced3e52ac3ad77df425e2c4ceac98c025bd05e9e60de51e67f7c68ef2"
 		}
 	},
 	"launcher_files": {
