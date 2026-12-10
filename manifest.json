@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 55,
-	"tag": "v0.1.2-b55",
+	"build": 56,
+	"tag": "v0.1.2-b56",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "The replay now starts at the first frame of the flight and shows everything, including the first hit.",
+	"notes": "Rubble falls out of the holes, floors inside broken buildings, wreck falls freely, seats tear out",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b55.pck",
-			"size": 4165920,
-			"sha256": "4f217291e6630834ee41157cb09b09e72a3cbd3a0ce73ccac98393e1350c692e"
+			"file": "crash-lab-android-b56.pck",
+			"size": 4176992,
+			"sha256": "e84a70708cb6a178cb55bf77bbb55a1c44189662d29c47099eb761f988ebfa09"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b55.pck",
-			"size": 4165920,
-			"sha256": "702749a27444e91a8a66c3708f1b0b22c599feb781f226773e86be1fa74dec35"
+			"file": "crash-lab-windows-b56.pck",
+			"size": 4176992,
+			"sha256": "26d04dcf23fa1d4197e326d1db475465cf0a4cde40c0a93c0d9cf0047a00cebf"
 		}
 	},
 	"launcher_files": {

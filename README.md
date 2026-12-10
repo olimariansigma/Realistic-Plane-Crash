@@ -8,4 +8,4 @@ To install the launcher (once; it updates the game by itself after that):
 - Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
   (unsigned: "More info", then "Run anyway")
 
-Latest: v0.1.2-b55. The replay now starts at the first frame of the flight and shows everything, including the first hit.
+Latest: v0.1.2-b56. Rubble falls out of the holes, floors inside broken buildings, wreck falls freely, seats tear out
