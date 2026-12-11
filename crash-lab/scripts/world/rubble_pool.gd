@@ -34,7 +34,7 @@ const SHATTER_DV := 7.0
 ## A piece of a collapsing building is already cracked through: it breaks
 ## at this velocity change (a fall of under a metre), so floors and
 ## facades land as broken concrete, not as intact slabs with windows.
-const FRAGILE_DV := 3.0
+const FRAGILE_DV := 2.5
 ## Share of a fragile block's pieces that stay solid when it breaks; the rest
 ## is dust. Rubble is about a third of a building's volume, not all of it.
 const FRAGILE_KEEP := 0.55

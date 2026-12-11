@@ -35,7 +35,7 @@ All commands run from `crash-lab/` (the Godot project root).
 | `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
 | `tools/publish_release.sh "<notes>"` | Exports packs and launcher, scans every file for keys, and pushes them to the `releases` branch of this public repo (manifest, packs named by build, installers under `launcher/`), then checks they download without a login. Commit first: the build number is the commit count. The user allowed pushes to `releases` for this. GitHub releases cannot be created from Claude's cloud sessions (HTTP 403). |
 | `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
-| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|terminal\|tower\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `tower` flies level into the control tower at cab height (`low` after the output: through the shaft), fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `interior` cuts two holes by hand in a mid-rise building and looks in (`CRASHLAB_NODRIP=1` without the drip); `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down, `west` for one in front of the face it hits, `CRASHLAB_CAM_SCALE` scales the distance); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
+| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|terminal\|tower\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `tower` flies level into the control tower at cab height (`low` after the output: through the shaft), fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `interior` cuts two holes by hand in a mid-rise building and looks in (`CRASHLAB_NODRIP=1` without the drip); `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down, `top` for one straight above it, `west` for one in front of the face it hits, `CRASHLAB_CAM_SCALE` scales the distance); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
 Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
@@ -460,9 +460,15 @@ built is marked *(planned)*.
     `cull_disabled`): a fragment inside a hole (box distance plus noise
     for a ragged edge) is discarded, the inside of the shell shows through
     it (see Interiors below), the rim is scorched.
-    Rubble comes off every 4 m the aircraft goes further in
-    (`building_spalled`, 4 pieces, 40 per building) on top of the 8 at
-    the breach, from the point it went in and out of the opening and down
+    What the aircraft cuts does not just vanish (a clean puncture): for each
+    cubic metre of building a part ploughs through, 30 % (`EJECT_SOLID`) is
+    thrown off as loose pieces (`_eject`: from the fastest part, round its
+    hull, flung sideways and carried along with it on the debris layer, so
+    the airframe shoves them and is not stopped; small chunks, ordinary
+    ones and the odd slab; fragile, so they break again on landing; 3 a
+    tick, 90 per building). On top, rubble comes off every 3 m the aircraft
+    goes further in (`building_spalled`, 6 pieces, half of them small, 72 per
+    building) and the 8 at the breach, from the point it went in and out of the opening and down
     the facade (`_entry_normal`; half the breach's own burst is still carried
     in with the aircraft: all of it going out left the 140 m/s test tower
     standing, all of it going in made the top fall: the outcome of that hit
@@ -485,7 +491,11 @@ built is marked *(planned)*.
     storey (3.6 m) the hole boxes are tested against a 4 x 4 sample grid
     of each solid box; the lowest storey with under 30 %
     (`LOSS_COLLAPSE`) of its section left loses everything above it, and
-    `_break_up` stands the storeys below as a stump. A wing slot across a
+    `_break_up` stands the storeys below as a stump (columns broken off
+    unevenly: a column in eight gone to the ground, about a third of them one
+    to three floors lower than their neighbours; a collapse also sprays
+    `_skirt` pieces, 12 to 56, outward from the footprint's rim at 3-11 m/s
+    instead of only sagging). A wing slot across a
     narrow tower takes its top off; a hole through a wide terminal does
     not. Not modelled: walls and furniture inside as bodies (floors and rooms
     are drawn only: an interior-mapped look, below), the horizontal crush
@@ -560,7 +570,7 @@ built is marked *(planned)*.
     more than 7 m/s in a tick (it hit the heap, the ground, another block
     or the wreck) splits into up to eight halves (rubble style 6: broken
     concrete); a piece of a collapsing building already at 3 m/s
-    (`FRAGILE_DV`, a fall under a metre), and only 55 % of its pieces stay
+    (`FRAGILE_DV` 2.5 m/s, a fall under a metre), and only 55 % of its pieces stay
     solid, the rest is dust; small pieces hit above 18 m/s are pulverised.
     Blocks are 250 kg/m^3, on the world layer and see the airframe, so
     falling floors land on the wreck through contact loads (not counted as
@@ -630,6 +640,10 @@ built is marked *(planned)*.
   come loose from 450 J/kg and all are gone by 1400, nearest the impact first,
   up to four per call: `Cabin.destroy_seats`, `Aircraft.seats_destroyed`,
   `CrashDirector._on_seats_destroyed` throws a bit of debris from each).
+  Obstacles (`obstacle_hit`: buildings, trees, tanks) count `OBSTACLE_SHRED`
+  (2.5) times their crush energy here and tear up to ten panels per event
+  (was six): concrete and framing shred an airframe where a soft landing
+  only dents it.
   Measured: belly landing ~0, 30 m drop 20-120, dive 400-3000 J/kg. Before
   this a fuselage section that hit at 300 km/h stayed an intact barrel.
   `Aircraft.shed_pieces()` tears pieces off nearest-first and `ChunkPool`

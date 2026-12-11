@@ -64,6 +64,15 @@ func _process(delta: float) -> bool:
 					continue
 				var basis := Basis(Vector3.UP, -PI * 0.5)
 				_scene.aircraft.teleport(Transform3D(basis, at), Vector3(120.0, 0.0, 0.0))
+				if args.size() > 4 and args[4] == "top":
+					# Straight down from above the building, like the report screen.
+					var tcam := Camera3D.new()
+					_scene.add_child(tcam)
+					var tscale := float(OS.get_environment("CRASHLAB_CAM_SCALE")) if OS.has_environment("CRASHLAB_CAM_SCALE") else 1.0
+					tcam.global_position = b.get_center() * Vector3(1.0, 0.0, 1.0) + Vector3(-10.0 * tscale, maxf(b.size.y * 1.3, 60.0) * tscale, 30.0 * tscale)
+					tcam.look_at(Vector3(b.get_center().x, 0.0, b.get_center().z))
+					tcam.current = true
+					_dig_cam = tcam
 				if args.size() > 4 and args[4] == "west":
 					# A fixed camera in front of the west face, looking at the hole.
 					var wcam := Camera3D.new()

@@ -64,7 +64,7 @@ const COLLAPSE_ENERGY := 1500.0
 ## HOLE_SLOTS of them at once, a building at most HOLES_PER_BUILDING.
 const HOLE_SLOTS := 64
 const HOLE_MARGIN := 0.45
-const HOLE_RAGGED := 0.45
+const HOLE_RAGGED := 0.9
 const HOLES_PER_BUILDING := 28
 ## A part that has turned this much (cosine of the angle) or gone this far
 ## (m) since its box started cuts a new one.
@@ -82,9 +82,20 @@ const STOREY := 3.6
 const DRIP_FIRST := 0.4
 const DRIP_GAP := 0.2
 const DRIP_MAX := 26
-const SPALL_STEP := 4.0
-const SPALL_CHUNKS := 4
-const SPALL_MAX := 40
+const SPALL_STEP := 3.0
+const SPALL_CHUNKS := 6
+const SPALL_MAX := 72
+## What an aircraft cuts out of a building does not vanish: for every cubic
+## metre of building it ploughs through, EJECT_SOLID of it is thrown off as
+## loose pieces (a building is mostly air and glass), the rest is dust. Up to
+## EJECT_PER_TICK pieces a tick, EJECT_MAX per building. A piece uses its own
+## volume times EJECT_BULK of the budget.
+const EJECT_SOLID := 0.3
+const EJECT_BULK := 6.0
+const EJECT_PER_TICK := 3
+const EJECT_MAX := 90
+## Pieces thrown round the footprint when a building comes down (at most).
+const SKIRT_MAX := 56
 ## A breached building stands up again (cell colliders) once nothing
 ## faster than QUIET_SPEED has been near it for QUIET_TICKS.
 const QUIET_TICKS := 90
@@ -201,6 +212,10 @@ var _b_spall_n: PackedInt32Array = PackedInt32Array()
 ## Pieces dropped out of each building's holes so far, and the physics frame
 ## the next one is due, for the buildings that are still dripping.
 var _b_drip_n: PackedInt32Array = PackedInt32Array()
+## Volume of building (m^3 of ejecta still to throw) and pieces thrown, per building.
+var _b_eject_vol: PackedFloat32Array = PackedFloat32Array()
+var _b_eject_n: PackedInt32Array = PackedInt32Array()
+var _eject_rng := RandomNumberGenerator.new()
 var _dripping: Dictionary = {}
 var _b_changed: PackedByteArray = PackedByteArray()
 var _b_top: float = 0.0
@@ -379,6 +394,8 @@ func add_building(boxes: PackedInt32Array, bodies: Array, bounds: AABB, pressure
 	_b_spall_at.append(0.0)
 	_b_spall_n.append(0)
 	_b_drip_n.append(0)
+	_b_eject_vol.append(0.0)
+	_b_eject_n.append(0)
 	_b_changed.append(0)
 	_b_top = maxf(_b_top, bounds.end.y)
 	_grid_insert(_b_grid, bounds, BUILDING_CELL, id)
@@ -715,6 +732,8 @@ func _blow_out(id: int, part: AircraftPart, v: Vector3, at: Vector3, count: int 
 		var p := at + off * r * rng.randf_range(0.6, 1.0)
 		p.y = maxf(p.y, 1.0)
 		var size := Vector3(rng.randf_range(0.8, 2.2), rng.randf_range(0.3, 1.0), rng.randf_range(0.8, 2.2))
+		if rng.randf() < 0.5:
+			size = Vector3(rng.randf_range(0.35, 1.0), rng.randf_range(0.2, 0.6), rng.randf_range(0.35, 1.0))
 		var basis := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU))
 		if not _clear_of(parts, basis, size, p):
 			continue
@@ -726,6 +745,65 @@ func _blow_out(id: int, part: AircraftPart, v: Vector3, at: Vector3, count: int 
 			vel = v * rng.randf_range(0.3, 0.6) + off * rng.randf_range(2.0, 8.0) + Vector3.UP * rng.randf_range(1.0, 5.0)
 		var spin := Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
 		rubble.spawn(Transform3D(basis, p), size, vel, spin, col, Color(RubblePool.STYLE_RUBBLE, rng.randf(), 0.0, 0.0))
+
+
+## What the parts inside building `id` cut out of it, as loose pieces: from the
+## part moving fastest, round its hull, thrown out sideways and carried on
+## along with it. A mix of small chunks, ordinary ones and the odd slab. They
+## fly on the debris layer (the airframe shoves them, they do not stop it: the
+## crush pressure already charged for them) and break up on landing.
+func _eject(id: int, entries: Array) -> void:
+	if rubble == null:
+		return
+	var best: AircraftPart = null
+	var box := AABB()
+	var fastest := 3.0
+	for e: Array in entries:
+		var part: AircraftPart = e[0]
+		var speed := part.lin_vel.length()
+		if speed > fastest:
+			fastest = speed
+			best = part
+			box = e[1]
+	if best == null:
+		return
+	var rng := _eject_rng
+	var parts := _aircraft_boxes()
+	var v := best.lin_vel
+	var dir := v / fastest
+	var ref := Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT
+	var side := dir.cross(ref).normalized()
+	var up := side.cross(dir).normalized()
+	var reach := box.size.length() * 0.2 + 1.0
+	var col := _b_color[id].lerp(Color(0.42, 0.4, 0.37), 0.3)
+	var tries := 0
+	var made := 0
+	while _b_eject_vol[id] > 1.0 and made < EJECT_PER_TICK and tries < EJECT_PER_TICK * 2 and _b_eject_n[id] < EJECT_MAX:
+		tries += 1
+		var roll := rng.randf()
+		var size: Vector3
+		if roll < 0.55:
+			size = Vector3(rng.randf_range(0.35, 0.9), rng.randf_range(0.2, 0.5), rng.randf_range(0.35, 0.9))
+		elif roll < 0.9:
+			size = Vector3(rng.randf_range(0.8, 1.8), rng.randf_range(0.3, 0.8), rng.randf_range(0.8, 1.8))
+		else:
+			size = Vector3(rng.randf_range(1.6, 3.0), rng.randf_range(0.4, 0.9), rng.randf_range(1.6, 3.0))
+		_b_eject_vol[id] -= size.x * size.y * size.z * EJECT_BULK
+		var ang := rng.randf() * TAU
+		var radial := side * cos(ang) + up * sin(ang)
+		var p := box.get_center() + radial * reach * rng.randf_range(1.0, 1.7) + dir * rng.randf_range(-0.2, 0.4) * box.size.length()
+		p.y = maxf(p.y, 0.8)
+		var basis := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU))
+		if not _clear_of(parts, basis, size, p):
+			continue
+		var vel := dir * fastest * rng.randf_range(0.15, 0.55) + radial * rng.randf_range(3.0, 11.0) + Vector3.UP * rng.randf_range(0.0, 4.0)
+		var spin := Vector3(rng.randf_range(-4.0, 4.0), rng.randf_range(-4.0, 4.0), rng.randf_range(-4.0, 4.0))
+		rubble.spawn(Transform3D(basis, p), size, vel, spin, col.darkened(rng.randf_range(-0.1, 0.2)),
+				Color(RubblePool.STYLE_RUBBLE, rng.randf(), 0.0, 0.0), false, true, true)
+		_b_eject_n[id] += 1
+		made += 1
+	# The budget is not banked past a couple of pieces: a full pool throws nothing.
+	_b_eject_vol[id] = minf(_b_eject_vol[id], 12.0)
 
 
 ## Outward direction of the face of building `id` the aircraft went in
@@ -806,11 +884,14 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 				break
 		var f := _b_pressure[id] * area * factor * clampf(share * 3.0, 0.0, 1.0) / maxf(float(_part_share.get(part, 1.0)), 1.0)
 		f = minf(f, 0.5 * part.mass * speed / dt)
+		_b_eject_vol[id] += area * speed * dt * factor * clampf(share * 3.0, 0.0, 1.0) * EJECT_SOLID
 		var at := overlap.get_center()
 		part.push_force(dir * -f, at)
 		var energy := f * speed * dt
 		_b_absorbed[id] += energy
 		aircraft.obstacle_hit(part, at, dir * -f * dt, energy, speed)
+	if _b_eject_vol[id] > 1.0 and _b_eject_n[id] < EJECT_MAX:
+		_eject(id, entries)
 	if _b_state[id] == 1:
 		for i: int in n:
 			var part: AircraftPart = entries[i][0]
@@ -1040,6 +1121,13 @@ func _break_up(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
 						var nfl := stump_floors
 						if top > stump_top and nfl >= 2 and rng.randf() < 0.6:
 							nfl -= 1
+						# Broken off unevenly: some columns a floor or two lower,
+						# a few gone to the ground, not a waffle of equal squares.
+						var broken_roll := rng.randf()
+						if broken_roll < 0.12:
+							nfl = 0
+						elif broken_roll < 0.5 and nfl >= 2:
+							nfl -= rng.randi_range(1, mini(3, nfl - 1))
 						var local := Vector3((float(done_x) * cw_x + cx * 0.5) - size.x * 0.5, 0.0,
 								(float(done_z) * cw_z + cz * 0.5) - size.z * 0.5)
 						var foot := basis * local + Vector3(xf0.origin.x, bottom, xf0.origin.z)
@@ -1114,6 +1202,7 @@ func _break_up(id: int, aircraft: Aircraft, lost_at: float = -1.0e9) -> void:
 					_jobs.append([JOB_BLOCK, Transform3D(basis, at), bsize, vel, spin, col, piece_custom, struck])
 			done_f += runs_f[b]
 	_mound(id, heap, stumps, peak, parts, paths, rng)
+	_skirt(id, now, rng)
 	_b_solid[id] = after
 	# The building itself goes once its pieces are in place, so there is no
 	# gap between it going and them appearing.
@@ -1194,6 +1283,29 @@ func _mound(id: int, heap: StaticBody3D, stumps: Array, peak: float, parts: Arra
 			_solid(heap, Transform3D(basis, at), s, dusty.darkened(rng.randf_range(-0.15, 0.2)),
 					Color(RubblePool.STYLE_RUBBLE, rng.randf(), 0.0, 0.0))
 			pieces += 1
+
+
+## Pieces thrown out round the footprint when a building comes down: the
+## collapse sprays, it does not just sag. Queued like the rest (`_jobs`).
+func _skirt(id: int, now: Array[AABB], rng: RandomNumberGenerator) -> void:
+	var b := _b_aabb[id]
+	var c := b.get_center()
+	var count := clampi(int((b.size.x + b.size.z) * 0.8), 12, SKIRT_MAX)
+	var col := _b_color[id].lerp(Color(0.42, 0.4, 0.37), 0.45)
+	for n: int in count:
+		var ang := rng.randf() * TAU
+		var dir := Vector3(cos(ang), 0.0, sin(ang))
+		var t := 1.0 / maxf(absf(dir.x) / maxf(b.size.x * 0.5, 0.1), absf(dir.z) / maxf(b.size.z * 0.5, 0.1))
+		var p := Vector3(c.x, 0.0, c.z) + dir * t * rng.randf_range(0.6, 1.0)
+		p.y = b.position.y + rng.randf_range(1.0, clampf(b.size.y * 0.4, 2.0, 14.0))
+		var size := Vector3(rng.randf_range(0.4, 1.6), rng.randf_range(0.25, 0.8), rng.randf_range(0.4, 1.6))
+		var basis := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU))
+		if not _clear_of(now, basis, size, p):
+			continue
+		var vel := dir * rng.randf_range(3.0, 11.0) + Vector3.UP * rng.randf_range(1.0, 6.0)
+		var spin := Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
+		_jobs.append([JOB_BLOCK, Transform3D(basis, p), size, vel, spin, col.darkened(rng.randf_range(-0.1, 0.2)),
+				Color(RubblePool.STYLE_RUBBLE, rng.randf(), 0.0, 0.0), false])
 
 
 ## A drawn rubble piece with a box in the heap's collider (queued: see `_jobs`).

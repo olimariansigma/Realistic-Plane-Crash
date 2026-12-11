@@ -66,6 +66,8 @@ const FRAG_E1 := 900.0
 ## their section, all of them by SEAT_E1 (a seat is certified to 16 g and
 ## ~13 m/s: about 90 J/kg; whole rows go with the floor above ten times that).
 const SEAT_E0 := 450.0
+## Crash energy an obstacle (building, tree, tank) counts for in `_fragment`.
+const OBSTACLE_SHRED := 2.5
 const SEAT_E1 := 1400.0
 ## Seconds rest() keeps braking stragglers; a body being pushed never sleeps.
 const REST_BRAKE_TIME := 4.0
@@ -954,7 +956,9 @@ func _process_impacts(dt: float) -> void:
 ## tears the part like a ground impact, opens its tanks on a hard hit, and
 ## starts the crash.
 func obstacle_hit(part: AircraftPart, world_pos: Vector3, impulse: Vector3, energy: float, speed: float) -> void:
-	part.crush_energy += energy
+	# Against concrete, glass and steel framing an airframe is shredded, not
+	# dented: the same energy tears more of it than a soft landing does.
+	part.crush_energy += energy * OBSTACLE_SHRED
 	part.pending_hit_energy += energy
 	if energy > 2.0e4 or part.pending_hit_energy > 1.0e5:
 		cabin.arm(sim_time)
@@ -971,7 +975,7 @@ func obstacle_hit(part: AircraftPart, world_pos: Vector3, impulse: Vector3, ener
 		part.add_dent(local_pos, impulse.normalized() * basis, depth)
 		part_dented.emit(part)
 		shed_pieces(part, local_pos, clampf(1.2 + depth * 2.0, 1.5, 5.0),
-				clampi(int(depth * 2.5) + int(total / 4.0e5), 0, 6), 3.0 + minf(speed * 0.2, 8.0))
+				clampi(int(depth * 2.5) + int(total / 2.5e5), 0, 10), 3.0 + minf(speed * 0.2, 8.0))
 		if part.def.fuel_kg > 0.0 and speed > 22.0 and total > 2.0e5:
 			fuel.rupture(part, world_pos, clampf((speed - 15.0) / 70.0, 0.1, 0.8))
 			ignite(part, local_pos, clampf(part.def.fuel_kg / 3000.0, 0.35, 1.0))
