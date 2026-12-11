@@ -35,7 +35,7 @@ All commands run from `crash-lab/` (the Godot project root).
 | `tools/launcher_test.sh` | Serves packs from a local web server and runs the exported Linux launcher through first install (with a full AUTOPLAY playthrough), up to date, corrupt download rejected, update, offline play and launcher too old. |
 | `tools/publish_release.sh "<notes>"` | Exports packs and launcher, scans every file for keys, and pushes them to the `releases` branch of this public repo (manifest, packs named by build, installers under `launcher/`), then checks they download without a login. Commit first: the build number is the commit count. The user allowed pushes to `releases` for this. GitHub releases cannot be created from Claude's cloud sessions (HTTP 403). |
 | `python3 tools/launcher_project.py [--check]` | Writes `../launcher/project.godot` from this project's settings (they must match: the game runs inside the launcher's engine). Run after any `project.godot` change. |
-| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|terminal\|tower\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `tower` flies level into the control tower at cab height (`low` after the output: through the shaft), fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `interior` cuts two holes by hand in a mid-rise building and looks in (`CRASHLAB_NODRIP=1` without the drip); `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down, `top` for one straight above it, `west` for one in front of the face it hits, `CRASHLAB_CAM_SCALE` scales the distance); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
+| `xvfb-run -a godot --path . -s res://tools/shot.gd -- <id> <runway\|air\|approach\|dive\|crater\|dig\|lake\|city\|forest\|terminal\|tower\|hangar> <seconds> <out.png>` | Renders a scene offscreen (needs `mesa-vulkan-drivers` for lavapipe). `dive` crashes the aircraft about 2 s in; `crater` dives it 45 deg into the grass; `terminal` flies a shallow descent onto the airport terminal, watched from a fixed camera; `tower` flies level into the control tower at cab height (`low` after the output: through the shaft), fixed camera; `hangar ... altitude` opens the hangar on the Custom altitude start; `CRASHLAB_SHOT_PHONE=1` renders 1600 x 720; `dig` digs two craters (grass, runway) and a furrow by hand and looks at them from a fixed camera; `lake` starts it a few metres above the lake, ditching; `interior` cuts two holes by hand in a mid-rise building and looks at the cut (`CRASHLAB_NODRIP=1` without the drip); `city` flies it into a building at 120 m/s (add `side` after the output for a fixed camera watching the building come down, `top` for one straight above it, `west` for one in front of the face it hits, `CRASHLAB_CAM_SCALE` scales the distance); `forest` skims a forest. `CRASHLAB_SHOT_EVERY=<s>` also saves numbered frames on the way. Prints rubble and terrain counts. Hangs under `--headless` (no viewport texture): always use xvfb. |
 
 One-off: `godot --headless --path . -s res://tests/<file>.gd` runs a single test.
 Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
@@ -458,8 +458,9 @@ built is marked *(planned)*.
     swapped for its damaged variant (a second MultiMesh of 640 instances for city boxes,
     the node's `material_override` for airport structures; both
     `cull_disabled`): a fragment inside a hole (box distance plus noise
-    for a ragged edge) is discarded, the inside of the shell shows through
-    it (see Interiors below), the rim is scorched.
+    for a ragged edge) is not a window into an empty shell: the building is
+    solid, so it is replaced by the wall of the hole behind it (see Solid
+    cuts below); the rim is scorched.
     What the aircraft cuts does not just vanish (a clean puncture): for each
     cubic metre of building a part ploughs through, 30 % (`EJECT_SOLID`) is
     thrown off as loose pieces (`_eject`: from the fastest part, round its
@@ -474,9 +475,9 @@ built is marked *(planned)*.
     standing, all of it going in made the top fall: the outcome of that hit
     is a coin toss near the 30 % limit). A broken building also keeps
     shedding: `_drip` drops a lump out of a random face of one of its hole
-    boxes that lies in the building's skin (`_drop_from_hole`), first 0.4 s
-    after the first hole, then each gap 0.2 s longer, 26 per building
-    (about two minutes), away from the wreck. Colliders: breached, a building has none while the
+    boxes that lies in the building's skin (`_drop_from_hole`), first 0.25 s
+    after the first hole, then each gap 0.1 s longer, 60 per building
+    (about three minutes), away from the wreck. Colliders: breached, a building has none while the
     aircraft is in it (so it can go in); after 1.5 s with nothing faster
     than 3 m/s within 6 m (`_physics_process`), `_stand_up` gives it back a
     `Standing<id>` StaticBody3D of box cells (6 m, at most 100 per box,
@@ -497,23 +498,24 @@ built is marked *(planned)*.
     `_skirt` pieces, 12 to 56, outward from the footprint's rim at 3-11 m/s
     instead of only sagging). A wing slot across a
     narrow tower takes its top off; a hole through a wide terminal does
-    not. Not modelled: walls and furniture inside as bodies (floors and rooms
-    are drawn only: an interior-mapped look, below), the horizontal crush
+    not. Not modelled: rooms (a building is a solid block, floors only show as
+    paler bands in a cut), the horizontal crush
     dropping where a hole already is (a second pass through the same tunnel
     meets the full pressure again; only the vertical one has `_floor_cover`).
-  - Interiors (`interior_floor`, `slab_colour` in `world_building.gdshaderinc`,
-    damaged variant only). A back face seen through a hole is the far side of
-    the box: the shader marches the ray from the camera to it through the
-    box's own storeys (the facade's rules: 4.5 m ground band when flagged,
-    floors of 3.0-3.6 m) and shows the first floor slab that no hole has cut
-    away (`hole_inside`, then `hole_dist`), 8 planes at most: carpet and
-    desks from above, a ceiling with a few lamps from below; else the far
-    wall, dark with its windows as daylight. Lit by hand (the roof is over
-    it: ALBEDO 0, the colour goes in EMISSION), brighter near the opening, a
-    flicker of embers by it. The box centre and its two horizontal axes come
-    from the MODEL_MATRIX as flat varyings (city boxes carry a yaw).
-    Airport structures (`world_solid`) keep the dark shell: their meshes have
-    no box.
+  - Solid cuts (`hole_wall`, `cut_concrete` in `building_holes.gdshaderinc`,
+    both damaged shaders). Buildings are solid blocks, not hollow shells with
+    rooms (a first version drew floors and desks through the holes and read
+    as a stage set). A skin fragment inside a hole walks the view ray on
+    through the hole's distance field (18 steps, shortened for the edge
+    noise) to the hole's wall: broken concrete (`cut_concrete`: noise,
+    cracks, paler bands where a 3.6 m floor slab was cut), lit with the
+    wall's own normal (from the field's gradient), darker the deeper it is,
+    and its depth is written (`DEPTH`) so the aircraft inside the hole is in
+    front of it. A back face inside a hole, or a ray that never meets a wall
+    (a tunnel clear through), is discarded and the far side shows as the same
+    concrete. The shader writes depth, so early-z is off for damaged buildings
+    (few, and only where hit). `shot.gd interior` cuts two holes by hand to
+    look at it.
   - A collapse must not change what the building looks like, and must not
     cost a tick. The facade shader fits a new window grid to every box, so a
     piece cut anywhere turned into a different building (big square

@@ -79,9 +79,9 @@ const STOREY := 3.6
 ## Rubble keeps falling out of a hole for a while after the hit: the first
 ## piece DRIP_FIRST seconds after it, then each gap DRIP_GAP longer than the
 ## one before, DRIP_MAX pieces per building (about two minutes).
-const DRIP_FIRST := 0.4
-const DRIP_GAP := 0.2
-const DRIP_MAX := 26
+const DRIP_FIRST := 0.25
+const DRIP_GAP := 0.1
+const DRIP_MAX := 60
 const SPALL_STEP := 3.0
 const SPALL_CHUNKS := 6
 const SPALL_MAX := 72

@@ -32,10 +32,18 @@ float line(float d, float hw, float px) {
 void fragment() {
 #ifdef DAMAGED
 	float hd = hole_dist(v_world);
-	if (hd < 0.0) {
-		discard;
-	}
 	bool inner = !FRONT_FACING;
+	bool cut = false;
+	vec3 cut_q = v_world;
+	vec3 cut_n = vec3(0.0, 1.0, 0.0);
+	float cut_t = 0.0;
+	if (hd < 0.0) {
+		// Solid inside (see world_building.gdshaderinc).
+		if (inner || !hole_wall(v_world, CAMERA_POSITION_WORLD, hd, cut_q, cut_t, cut_n)) {
+			discard;
+		}
+		cut = true;
+	}
 #endif
 	float st = floor(UV2.x + 0.5);
 	vec3 col = COLOR.rgb;
@@ -85,17 +93,16 @@ void fragment() {
 		col *= 1.0 - 0.2 * slab;
 	}
 #ifdef DAMAGED
-	if (inner) {
-		// The inside of the shell seen through a hole: dark, floor lines,
-		// lit near the opening.
-		float storey = v_world.y / 3.6;
-		float fl = 1.0 - smoothstep(0.0, 0.06, abs(fract(storey) - 0.5) - 0.44);
-		col = vec3(0.075, 0.07, 0.07) * (0.75 + 0.5 * hole_hash(vec3(floor(v_world.xz * 0.35), floor(storey))));
-		col += vec3(0.05) * fl;
-		col *= 1.0 + 1.6 * (1.0 - smoothstep(0.0, 7.0, hd));
+	if (cut) {
+		col = cut_concrete(cut_q, COLOR.rgb) * (1.0 - 0.5 * smoothstep(0.5, 9.0, cut_t));
+		col *= 0.55 + 0.45 * smoothstep(0.0, 1.2, cut_t);
 		rough = 1.0;
 		spec = 0.0;
-		
+		NORMAL = normalize((VIEW_MATRIX * vec4(cut_n, 0.0)).xyz);
+	} else if (inner) {
+		col = cut_concrete(v_world, COLOR.rgb) * 0.5;
+		rough = 1.0;
+		spec = 0.0;
 	} else {
 		// Broken, scorched edge around the hole.
 		col *= mix(0.2, 1.0, smoothstep(0.0, 1.8, hd));
@@ -107,4 +114,12 @@ void fragment() {
 	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
 	ROUGHNESS = rough;
 	SPECULAR = spec;
+#ifdef DAMAGED
+	if (cut) {
+		vec4 clip = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(cut_q, 1.0));
+		DEPTH = clip.z / clip.w;
+	} else {
+		DEPTH = FRAGCOORD.z;
+	}
+#endif
 }
