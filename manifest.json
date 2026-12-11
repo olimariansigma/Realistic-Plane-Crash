@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 56,
-	"tag": "v0.1.2-b56",
+	"build": 57,
+	"tag": "v0.1.2-b57",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Rubble falls out of the holes, floors inside broken buildings, wreck falls freely, seats tear out",
+	"notes": "Crashes throw debris: ejecta from every hole, shredded airframes, ragged stumps, collapse spray",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b56.pck",
-			"size": 4176992,
-			"sha256": "e84a70708cb6a178cb55bf77bbb55a1c44189662d29c47099eb761f988ebfa09"
+			"file": "crash-lab-android-b57.pck",
+			"size": 4180064,
+			"sha256": "c47bd32330b90529004a7eb4d479f8aab9664ecf4b7bbaf352aedd64a39a7ba8"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b56.pck",
-			"size": 4176992,
-			"sha256": "26d04dcf23fa1d4197e326d1db475465cf0a4cde40c0a93c0d9cf0047a00cebf"
+			"file": "crash-lab-windows-b57.pck",
+			"size": 4180064,
+			"sha256": "c1178c7a29c07e50cac4e2f3e07f2d8f77dac909e9f7e65752df1dacc4508837"
 		}
 	},
 	"launcher_files": {
