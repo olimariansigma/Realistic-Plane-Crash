@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 57,
-	"tag": "v0.1.2-b57",
+	"build": 58,
+	"tag": "v0.1.2-b58",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Crashes throw debris: ejecta from every hole, shredded airframes, ragged stumps, collapse spray",
+	"notes": "Buildings are solid blocks with cut concrete walls, more debris falling out",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b57.pck",
-			"size": 4180064,
-			"sha256": "c47bd32330b90529004a7eb4d479f8aab9664ecf4b7bbaf352aedd64a39a7ba8"
+			"file": "crash-lab-android-b58.pck",
+			"size": 4177600,
+			"sha256": "5e74357f7dee7c03164bce2f14c6dafc78452ba16794b535b326c087820c9701"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b57.pck",
-			"size": 4180064,
-			"sha256": "c1178c7a29c07e50cac4e2f3e07f2d8f77dac909e9f7e65752df1dacc4508837"
+			"file": "crash-lab-windows-b58.pck",
+			"size": 4177600,
+			"sha256": "4c1476d9e76c8778bf2fbcf615422f839e44e3b64bf5dc895d36546f65fd95a7"
 		}
 	},
 	"launcher_files": {
