@@ -8,4 +8,4 @@ To install the launcher (once; it updates the game by itself after that):
 - Windows: [launcher/CrashLab-Windows.zip](launcher/CrashLab-Windows.zip), unzip and run CrashLab.exe
   (unsigned: "More info", then "Run anyway")
 
-Latest: v0.1.2-b58. Buildings are solid blocks with cut concrete walls, more debris falling out
+Latest: v0.1.2-b59. Buildings stop the aircraft instead of melting
