@@ -45,7 +45,8 @@ float hole_dist(vec3 p) {
 		}
 	}
 	if (d < 4.0) {
-		d += (hole_noise(p * 1.3) - 0.5) * 2.0 * rough + (hole_noise(p * 4.1) - 0.5) * 0.5 * rough;
+		// Crumbled, not melted: stepped by blocks of concrete, a little fine grain on top.
+		d += (hole_hash(floor(p * 1.5)) - 0.5) * 2.0 * rough + (hole_noise(p * 4.1) - 0.5) * 0.5 * rough;
 	}
 	return d;
 }
@@ -79,13 +80,13 @@ bool hole_wall(vec3 p0, vec3 eye, float d0, out vec3 q, out float t, out vec3 n)
 // The broken concrete of a cut: pale where a floor slab was cut through,
 // cracked, rough.
 vec3 cut_concrete(vec3 q, vec3 base) {
-	float n1 = hole_noise(q * 1.7);
+	float n1 = hole_hash(floor(q * 1.5));
 	float n2 = hole_noise(q * 5.3);
-	vec3 c = mix(vec3(0.46, 0.44, 0.41), base, 0.25) * (0.7 + 0.25 * n1 + 0.15 * n2);
+	vec3 c = mix(vec3(0.55, 0.53, 0.5), base, 0.2) * (0.8 + 0.2 * n1 + 0.1 * n2);
 	float f = fract(q.y / 3.6);
 	float slab = 1.0 - smoothstep(0.1, 0.18, min(f, 1.0 - f) * 3.6);
-	c = mix(c, vec3(0.62, 0.6, 0.57) * (0.8 + 0.3 * n2), slab * 0.7);
+	c = mix(c, vec3(0.68, 0.66, 0.63) * (0.85 + 0.2 * n2), slab * 0.6);
 	vec3 g = abs(fract(q * 0.8 + vec3(n1, n2, n1) * 0.3) - 0.5);
-	c *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.05, min(min(g.x, g.y), g.z)));
+	c *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 0.05, min(min(g.x, g.y), g.z)));
 	return c;
 }

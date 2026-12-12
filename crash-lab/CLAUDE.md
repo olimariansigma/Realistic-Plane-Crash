@@ -418,9 +418,13 @@ built is marked *(planned)*.
     cave-in's, falls almost freely). A wreck lying on a standing roof makes it cave in
     (breach and collapse at once) when its weight over a quarter of the
     hull boxes' plan overlap passes 3 % of the crush pressure: concrete
-    ~1.1 t/m^2, glass ~460 kg/m^2, sheds ~180 kg/m^2. Pressures: shed 0.06, glass 0.15, brick 0.2,
-    concrete 0.35 MPa. Measured: an A320 at 140 m/s stops about 25 m into a
-    concrete-framed building (~25 g) and brings it down. Trees fall (topple 1.6 s) for 40 kJ x scale^3;
+    ~1.1 t/m^2, glass ~460 kg/m^2, sheds ~180 kg/m^2 (the limit is 1 % of the
+    pressure, `ROOF_LOAD_SHARE`). Pressures: shed 0.18, glass 0.45, brick 0.6,
+    concrete 1.05 MPa (they were 0.06 / 0.15 / 0.2 / 0.35: an A220 went clean
+    through a glass tower and "the entire building melted"; a building should
+    stop a 60 t aircraft). Measured: an A320 at 140 m/s stops about 17 m into
+    a concrete-framed building (it was 37), 17 of 19 joints broken, and the
+    building stands with its hole. Trees fall (topple 1.6 s) for 40 kJ x scale^3;
     tanks rupture above 12 m/s into 12 t of burning fuel. A building that
     spans several grid cells must be counted once per part (`_seen`): it
     was found four times and stopped an A320 dead.
@@ -447,7 +451,9 @@ built is marked *(planned)*.
     breached building is not replaced by rubble; it gets holes. While
     parts are inside it, each part cuts its own oriented box (`_grow_hole`):
     its hull (a plate's thin side limited to a quarter of its middle one)
-    plus 0.45 m, in the part's own frame, stretched along the part's travel
+    plus 0.45 m, once 40 % of its hull box is inside the building
+    (`HOLE_INSIDE`: a wing or nose just meeting the wall crushes against it
+    and cuts nothing), in the part's own frame, stretched along the part's travel
     since the box started, and a new box starts when the part has turned
     (cosine under 0.93) or gone 14 m. A fuselage section cuts a tunnel its
     own size and a wing a thin slot, however the aircraft is pitched or
@@ -458,7 +464,8 @@ built is marked *(planned)*.
     swapped for its damaged variant (a second MultiMesh of 640 instances for city boxes,
     the node's `material_override` for airport structures; both
     `cull_disabled`): a fragment inside a hole (box distance plus noise
-    for a ragged edge) is not a window into an empty shell: the building is
+    for a ragged edge: stepped by 0.7 m blocks of concrete, a little grain on
+    top, `HOLE_RAGGED` 0.45; smooth noise made the cuts look melted) is not a window into an empty shell: the building is
     solid, so it is replaced by the wall of the hole behind it (see Solid
     cuts below); the rim is scorched.
     What the aircraft cuts does not just vanish (a clean puncture): for each

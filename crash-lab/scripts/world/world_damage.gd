@@ -51,10 +51,10 @@ signal tank_ruptured(world_pos: Vector3, fuel_kg: float)
 signal support_lost(box: AABB)
 
 const BREACH_SPEED := 18.0
-const CRUSH_GLASS := 1.5e5
-const CRUSH_CONCRETE := 3.5e5
-const CRUSH_BRICK := 2.0e5
-const CRUSH_SHED := 0.6e5
+const CRUSH_GLASS := 4.5e5
+const CRUSH_CONCRETE := 1.05e6
+const CRUSH_BRICK := 6.0e5
+const CRUSH_SHED := 1.8e5
 ## Energy (J per m^3 of building) that used to bring a breached building down
 ## whole; now only kept as the figure the absorbed-energy statistic is read
 ## against. A building falls by losing its section (LOSS_COLLAPSE).
@@ -63,8 +63,12 @@ const COLLAPSE_ENERGY := 1500.0
 ## its hull plus HOLE_MARGIN, stretched along its travel; a shader holds
 ## HOLE_SLOTS of them at once, a building at most HOLES_PER_BUILDING.
 const HOLE_SLOTS := 64
+## A part cuts a hole only once this share of its hull box is inside the
+## building: a wing or a nose just meeting the wall crushes against it and
+## cuts nothing (it used to cut a hole as big as itself the moment it touched).
+const HOLE_INSIDE := 0.4
 const HOLE_MARGIN := 0.45
-const HOLE_RAGGED := 0.9
+const HOLE_RAGGED := 0.45
 const HOLES_PER_BUILDING := 28
 ## A part that has turned this much (cosine of the angle) or gone this far
 ## (m) since its box started cuts a new one.
@@ -307,7 +311,7 @@ const HOLE_VY := 4.0
 ## (concrete ~1.1 t/m^2, glass ~460 kg/m^2, sheds ~180 kg/m^2: several
 ## times their design load). Contact is a quarter of the hull boxes' plan
 ## overlap: a fuselage bears on a strip of its belly, not its whole width.
-const ROOF_LOAD_SHARE := 0.03
+const ROOF_LOAD_SHARE := 0.01
 const ROOF_CONTACT := 0.25
 ## Weight (N) and contact area (m^2) on each standing roof this tick.
 var _roof_weight: Dictionary = {}
@@ -896,7 +900,10 @@ func _crush_all(aircraft: Aircraft, id: int, entries: Array, dt: float) -> void:
 		for i: int in n:
 			var part: AircraftPart = entries[i][0]
 			if Vector2(part.lin_vel.x, part.lin_vel.z).length() > QUIET_SPEED or absf(part.lin_vel.y) > HOLE_VY:
-				_grow_hole(id, part, entries[i][1])
+				var inside := entries[i][1] as AABB
+				_overlap(id, inside)
+				if _overlap_total >= inside.get_volume() * HOLE_INSIDE:
+					_grow_hole(id, part, inside)
 		# Has it lost the section that holds the rest up?
 		if _b_changed[id] == 1 and (Engine.get_physics_frames() + id) % 6 == 0:
 			_b_changed[id] = 0

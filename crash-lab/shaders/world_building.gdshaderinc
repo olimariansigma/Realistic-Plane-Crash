@@ -221,8 +221,8 @@ void fragment() {
 	if (cut) {
 		// The wall of the hole: broken concrete, darker the deeper it is,
 		// lit like any surface (its normal is the wall's).
-		col = cut_concrete(cut_q, v_base) * (1.0 - 0.5 * smoothstep(0.5, 9.0, cut_t));
-		col *= 0.55 + 0.45 * smoothstep(0.0, 1.2, cut_t);
+		col = cut_concrete(cut_q, v_base) * (1.0 - 0.35 * smoothstep(0.5, 9.0, cut_t));
+		col *= 0.7 + 0.3 * smoothstep(0.0, 1.2, cut_t);
 		rough = 1.0;
 		spec = 0.0;
 		emis = vec3(0.0);
@@ -235,7 +235,7 @@ void fragment() {
 		emis = vec3(0.0);
 	} else {
 		// Broken, scorched edge around the hole.
-		col *= mix(0.2, 1.0, smoothstep(0.0, 1.8, hd));
+		col *= mix(0.45, 1.0, smoothstep(0.0, 1.0, hd));
 		rough = mix(1.0, rough, smoothstep(0.0, 1.0, hd));
 		spec = mix(0.0, spec, smoothstep(0.0, 1.0, hd));
 	}
