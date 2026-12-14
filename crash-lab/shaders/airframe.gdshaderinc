@@ -8,6 +8,8 @@
 // Skin is drawn two-sided: the inside face shows primer, so torn panels and
 // the cutaway read as sheet metal rather than vanishing when seen from behind.
 
+#include "res://shaders/detail.gdshaderinc"
+
 uniform sampler2D atlas : source_color, hint_default_white, filter_linear_mipmap, repeat_disable;
 // Airliner paint is a glossy clear-coated enamel, not plastic: low roughness
 // plus a clear coat is what makes the sky reflect along the fuselage.
@@ -269,6 +271,41 @@ vec3 markings(vec3 f, float aa) {
 	return vec3(glass, dark, black);
 }
 
+// Dirt and wear on skin at frame point `f` (metres), pixel footprint `aa`.
+// kind 1 = fuselage, 2 = fin, 0 = wings, tail planes, nacelles (their own
+// local frame). Returns darkening (x, 0..0.45) and rivet head coverage (y).
+// Follows the weathering references: grime collects in the seams and rivet
+// lines, rain streaks run down from the window line, the lower fuselage
+// carries streaks along the airflow, wings are streaked along the chord;
+// kept light, a parked airliner is cleaner than a model's.
+vec2 skin_weather(vec3 f, float aa, float kind) {
+	float dirt = 0.0;
+	float rivet = 0.0;
+	if (kind > 0.5 && kind < 1.5) {
+		float seam = abs(fract(f.z / panel_lines.x + 0.5) - 0.5) * panel_lines.x;
+		float lap = min(abs(f.y - win_row0.x - 0.75), abs(f.y - win_row0.x + 0.95));
+		float sl = min(seam, lap);
+		dirt += (1.0 - smoothstep(0.0, 0.05, sl)) * 0.1 * (0.5 + dt_ns(vec2(f.z, f.y), 4.0));
+		float rl = 1.0 - smoothstep(0.004, 0.012, aa);
+		if (rl > 0.01 && sl < 0.03) {
+			float along = seam < lap ? f.y : f.z;
+			float rp = fract(along / 0.03) - 0.5;
+			float row = abs(sl - 0.014);
+			rivet = (1.0 - smoothstep(0.0012, 0.0024, length(vec2(row, rp * 0.03)))) * rl;
+		}
+		float below = win_row0.x - f.y;
+		float rain = pow(dt_n(vec2(f.z * 34.0, f.y * 0.5)), 2.5) * smoothstep(-0.3, 0.3, below) * (1.0 - smoothstep(0.8, 2.4, below));
+		dirt += rain * 0.17;
+		float low = smoothstep(win_row0.x - 1.0, win_row0.x - 2.6, f.y);
+		dirt += low * (0.08 + 0.16 * dt_n(vec2(f.z * 0.5, f.y * 6.0)));
+	} else if (kind > 1.5) {
+		dirt += pow(dt_n(vec2(f.z * 2.5, f.y * 20.0)), 2.0) * 0.12;
+	} else {
+		dirt += pow(dt_n(vec2(f.x * 20.0, f.z * 0.9)), 2.2) * 0.12;
+	}
+	return vec2(clamp(dirt, 0.0, 0.45), rivet);
+}
+
 float panel_hash(vec3 p) {
 	p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
 	p *= 17.0;
@@ -326,10 +363,18 @@ void fragment() {
 		base = mix(base, base * 0.45, m.y);
 		base = mix(base, vec3(0.02, 0.022, 0.026), m.z);
 	}
+	float dirt_amount = 0.0;
+	if (FRONT_FACING) {
+		float kind = livery_frame.w > 1.5 ? 2.0 : (livery_frame.w > 0.5 ? 1.0 : 0.0);
+		vec2 sw = skin_weather(kind > 0.5 ? fpos : local_pos, aa_f, kind);
+		dirt_amount = sw.x * (1.0 - glass);
+		base *= vec3(1.0) - dirt_amount * vec3(1.0, 1.05, 1.15);
+		base *= 1.0 - 0.3 * sw.y;
+	}
 	// Real skins are not one flat colour: panels differ very slightly in shade.
 	float shade = panel_hash(floor(local_pos * vec3(0.55, 0.9, 0.42)));
 	base *= 1.0 + (shade - 0.5) * 0.045;
-	float rough = roughness_value + (shade - 0.5) * 0.08;
+	float rough = roughness_value + (shade - 0.5) * 0.08 + dirt_amount * 0.6;
 	if (!FRONT_FACING) {
 		base = primer;
 		glass = 0.0;

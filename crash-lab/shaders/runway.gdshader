@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_back, specular_disabled;
 #include "res://shaders/clouds.gdshaderinc"
 #include "res://shaders/terrain_hole.gdshaderinc"
+#include "res://shaders/detail.gdshaderinc"
 // Asphalt with painted markings, computed from UV in metres (UV.x across,
 // UV.y along). The threshold at v = size.y is the START end (aircraft face -Z);
 // numbers read upright from either approach.
@@ -62,11 +63,16 @@ void fragment() {
 	}
 	vec2 m = UV * size_m;
 	float across = m.x - size_m.x * 0.5;
-	float n1 = vnoise(m * vec2(0.3, 0.05));
+	float px = max(max(fwidth(m.x), fwidth(m.y)), 0.0005);
 	float n2 = vnoise(m * 0.9);
-	vec3 col = vec3(0.13, 0.135, 0.14) * (0.88 + 0.2 * n1 + 0.08 * n2);
-	// Slab joints every 75 m.
-	col *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.12, abs(fract(m.y / 75.0 + 0.5) - 0.5) * 75.0));
+	// Aged asphalt (albedo ~0.12-0.15): aggregate, patches, sealed cracks,
+	// blotches. It is laid in 4.6 m lanes, each a slightly different batch,
+	// with a joint between them, and a transverse joint every 75 m.
+	vec3 col = dt_asphalt(vec3(0.125, 0.13, 0.135), m, px, 1.0);
+	float lane_pos = (across + size_m.x * 0.5) / 4.6;
+	col *= 1.0 + 0.1 * (dt_h(vec2(floor(lane_pos), 7.0)) - 0.5);
+	col *= 1.0 - 0.3 * dt_line(abs(fract(lane_pos + 0.5) - 0.5) * 4.6, 0.012, px);
+	col *= 1.0 - 0.28 * dt_line(abs(fract(m.y / 75.0 + 0.5) - 0.5) * 75.0, 0.025, px);
 	float paint = 0.0;
 	paint = max(paint, step(size_m.x * 0.5 - 1.6, abs(across)) * step(abs(across), size_m.x * 0.5 - 0.7));
 	paint = max(paint, step(abs(across), 0.45) * step(mod(m.y, 50.0), 30.0));
@@ -89,11 +95,26 @@ void fragment() {
 		num = number(g, 1, 8);
 	}
 	paint = max(paint, num);
-	// Rubber in the touchdown zones and a few tyre marks.
-	float rub_z = smoothstep(80.0, 150.0, end_dist) * (1.0 - smoothstep(420.0, 560.0, end_dist));
-	float rub = vnoise(vec2(m.x * 0.8, m.y * 0.05)) * rub_z * (1.0 - smoothstep(6.0, 13.0, abs(across)));
-	col *= 1.0 - 0.45 * smoothstep(0.35, 0.8, rub);
-	ALBEDO = mix(col, vec3(0.86, 0.86, 0.82) * (0.92 + 0.08 * n2), paint);
+	// Rubber: main gears put two dark smears down at every touchdown, in the
+	// zone from 150 to 600 m from each threshold; it builds up in streaks
+	// along the runway, thickest in the wheel paths, and blackens the paint.
+	float rub_z = smoothstep(60.0, 180.0, end_dist) * (1.0 - smoothstep(480.0, 700.0, end_dist));
+	float wheel_paths = exp(-pow((abs(across) - 4.8) / 3.2, 2.0));
+	float streak = dt_ns(vec2(across * 1.6, m.y * 0.7), 1.0);
+	float streak2 = dt_ns(vec2(across * 7.0, m.y * 0.05), 1.0);
+	float rub = rub_z * wheel_paths * (0.45 * streak + 0.7 * streak2);
+	float rubber = smoothstep(0.3, 0.75, rub);
+	col *= 1.0 - 0.55 * rubber;
+	// Dirt and a little grass at the edge of the pavement.
+	float edge_in = size_m.x * 0.5 - abs(across);
+	col = mix(col, vec3(0.3, 0.27, 0.2) * (0.75 + 0.5 * dt_ns(m, 2.0)), (1.0 - smoothstep(0.0, 0.9, edge_in)) * 0.65);
+	// Paint: chipped, dusty, and black where the rubber lies on it.
+	float chip = step(0.9, dt_h(floor(mod(m, 1024.0) * 8.0))) * dt_lod(0.12, px);
+	paint *= 1.0 - 0.55 * chip;
+	paint *= 0.86 + 0.14 * dt_ns(m, 1.0);
+	vec3 paint_col = vec3(0.86, 0.86, 0.82) * (0.92 + 0.08 * n2);
+	paint_col = mix(paint_col, paint_col * 0.45, rubber * 0.8);
+	ALBEDO = mix(col, paint_col, paint);
 	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);
-	ROUGHNESS = 0.9;
+	ROUGHNESS = mix(0.92, 0.7, rubber);
 }

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_back, specular_disabled;
 #include "res://shaders/clouds.gdshaderinc"
 #include "res://shaders/terrain_hole.gdshaderinc"
+#include "res://shaders/detail.gdshaderinc"
 // Airport and road surfaces. COLOR.r*16 = kind, UV = (across, along) metres,
 // UV2 = (width, length) of the strip.
 // Kinds: 0 taxiway, 1 apron concrete, 2 road, 3 car park, 4 yellow paint,
@@ -42,24 +43,27 @@ void fragment() {
 	float n = vnoise(wp * 0.05);
 	vec3 col = vec3(0.2);
 	if (kind < 0.5) {
-		col = vec3(0.17, 0.175, 0.18) * (0.88 + 0.24 * n);
+		col = dt_asphalt(vec3(0.15, 0.155, 0.16), wp, px, 2.0);
 		float hw = UV2.x * 0.5;
 		col = mix(col, vec3(0.9, 0.72, 0.1), line(abs(across), 0.15, px));
 		col = mix(col, vec3(0.9, 0.72, 0.1), line(abs(abs(across) - (hw - 0.8)), 0.12, px) * 0.9);
 	} else if (kind < 1.5) {
-		col = vec3(0.38, 0.38, 0.37) * (0.88 + 0.2 * n);
-		float j = min(line(abs(fract(UV.x / 25.0 + 0.5) - 0.5) * 25.0, 0.04, px),
-				1.0) + line(abs(fract(UV.y / 25.0 + 0.5) - 0.5) * 25.0, 0.04, px);
-		col *= 1.0 - 0.25 * clamp(j, 0.0, 1.0);
-		col *= 1.0 - 0.15 * smoothstep(0.62, 0.8, vnoise(wp * 0.4));
+		col = dt_concrete(vec3(0.36, 0.36, 0.35), wp, px, 25.0, 4.0);
+		// 25 m slabs with sealed joints, darker where water and rubber settle.
+		float j = min(line(abs(fract(UV.x / 25.0 + 0.5) - 0.5) * 25.0, 0.035, px),
+				1.0) + line(abs(fract(UV.y / 25.0 + 0.5) - 0.5) * 25.0, 0.035, px);
+		col *= 1.0 - 0.38 * clamp(j, 0.0, 1.0);
 	} else if (kind < 2.5) {
-		col = vec3(0.14, 0.14, 0.15) * (0.9 + 0.2 * n);
+		col = dt_asphalt(vec3(0.13, 0.13, 0.14), wp, px, 3.0);
 		float hw = UV2.x * 0.5;
+		// Wheel paths in each lane: polished and oily, darker than the middle.
+		float lane_c = abs(abs(across) - hw * 0.5);
+		col *= 1.0 - 0.14 * exp(-pow((lane_c - 0.85) / 0.35, 2.0)) - 0.14 * exp(-pow((lane_c + 0.85) / 0.35, 2.0));
 		float dash = step(mod(along, 9.0), 4.5);
 		col = mix(col, vec3(0.85), line(abs(across), 0.12, px) * dash);
 		col = mix(col, vec3(0.8), line(abs(abs(across) - (hw - 0.5)), 0.1, px));
 	} else if (kind < 3.5) {
-		col = vec3(0.15, 0.15, 0.16) * (0.9 + 0.2 * n);
+		col = dt_asphalt(vec3(0.14, 0.14, 0.15), wp, px, 5.0);
 		float v = mod(along, 18.0);
 		float stall = step(v, 5.5) + step(12.5, v);
 		float l = line(abs(fract(UV.x / 2.6 + 0.5) - 0.5) * 2.6, 0.06, px) * stall;
@@ -70,9 +74,10 @@ void fragment() {
 	} else if (kind < 5.5) {
 		col = vec3(0.88);
 	} else if (kind < 6.5) {
-		col = vec3(0.55, 0.55, 0.53) * (0.9 + 0.2 * n);
+		col = dt_concrete(vec3(0.5, 0.5, 0.48), wp, px, 5.0, 6.0);
+		col *= 1.0 - 0.3 * dt_line(abs(fract(UV.x / 5.0 + 0.5) - 0.5) * 5.0, 0.012, px) - 0.3 * dt_line(abs(fract(UV.y / 5.0 + 0.5) - 0.5) * 5.0, 0.012, px);
 	} else {
-		col = vec3(0.5, 0.45, 0.36) * (0.85 + 0.3 * vnoise(wp * 0.7));
+		col = dt_gravel(vec3(0.46, 0.41, 0.33), wp, px);
 	}
 	ALBEDO = col;
 	ALBEDO *= cloud_shade((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, TIME);

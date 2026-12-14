@@ -83,6 +83,23 @@ void fragment() {
 			vec2 sm = abs(fract(vec2(ru, rv) / 3.0 - 0.5) - 0.5) * 3.0;
 			col *= 1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.08, min(sm.x, sm.y)));
 			col = mix(col, base * 0.85 + 0.1, 1.0 - smoothstep(0.35, 0.6, e));
+			// Roof clutter: air handlers, skylights, vents, on a 7 m grid.
+			vec2 rc = floor(vec2(ru, rv) / 7.0);
+			float rh = hash21(rc + seed * 5.0);
+			vec2 rl = vec2(ru, rv) - rc * 7.0;
+			float rk = 1.0 - smoothstep(0.0, 2.0, e) ;
+			if (rh < 0.12) {
+				float inr = step(1.5, rl.x) * step(rl.x, 4.5) * step(1.5, rl.y) * step(rl.y, 3.5);
+				col = mix(col, vec3(0.5, 0.52, 0.54) * (0.8 + 0.2 * hash21(rc + 3.0)), inr * (1.0 - rk));
+				col *= 1.0 - 0.25 * inr * step(rl.x, 1.8) * (1.0 - rk);
+			} else if (rh < 0.2) {
+				float inr = step(2.0, rl.x) * step(rl.x, 5.0) * step(2.0, rl.y) * step(rl.y, 4.0);
+				col = mix(col, vec3(0.22, 0.34, 0.44), inr * (1.0 - rk));
+			} else if (rh < 0.28) {
+				float d = length(rl - vec2(3.5)); 
+				col = mix(col, vec3(0.38), (1.0 - smoothstep(0.55, 0.65, d)) * (1.0 - rk));
+				col = mix(col, vec3(0.1), (1.0 - smoothstep(0.3, 0.4, d)) * (1.0 - rk));
+			}
 			if (v_info.z > 0.5 && v_dims.y > 12.0) {
 				// Helipad: ring and H.
 				vec2 c = vec2(ru, rv) - rd * 0.5;
@@ -107,6 +124,12 @@ void fragment() {
 			float glass = step(0.2, fu) * step(fu, 0.82) * step(0.52, fv) * step(fv, 0.88);
 			col = mix(base, vec3(0.04, 0.06, 0.08), glass);
 			col = mix(col, vec3(0.03), step(fv, 0.18));
+			// Wheels under the arches, head and tail lamps, a window line.
+			float wheel = (1.0 - smoothstep(0.1, 0.13, length(vec2((fu - 0.2) * 2.2, fv - 0.14)))) + (1.0 - smoothstep(0.1, 0.13, length(vec2((fu - 0.8) * 2.2, fv - 0.14))));
+			col = mix(col, vec3(0.015), clamp(wheel, 0.0, 1.0));
+			float lamp = step(fv, 0.42) * step(0.3, fv) * (step(fu, 0.06) + step(0.94, fu));
+			col = mix(col, fu < 0.5 ? vec3(0.9, 0.85, 0.7) : vec3(0.6, 0.05, 0.04), lamp);
+			col = mix(col, base * 0.55, step(abs(fv - 0.52), 0.02));
 			spec = mix(0.3, 0.8, glass);
 			rough = mix(0.5, 0.15, glass);
 		} else if (st > 2.5 && st < 3.5) {
@@ -173,9 +196,34 @@ void fragment() {
 				wall = mix(base, vec3(0.62, 0.64, 0.66), 0.55);
 			}
 			vec3 gl = glassc * mix(0.55, 1.0, edge);
+			// Glass reflects the sky at a glancing angle.
+			float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 4.0);
+			gl = mix(gl, vec3(0.5, 0.66, 0.84) * (0.6 + 0.4 * sky), fres * 0.6);
 			float lit = step(hash21(id + seed * 57.0), 0.09) * win;
 			gl = mix(gl, vec3(0.9, 0.75, 0.5) * 0.6, lit * 0.8);
+			// Window furniture: concrete sill below, shadowed lintel above, a
+			// frame round the opening, mullions in curtain walls.
+			float within_x = step(wr.x - 0.03, f.x) * step(f.x, wr.z + 0.03);
+			if (st > 0.5 && st < 4.5) {
+				float sill = step(wr.y - 0.08, f.y) * step(f.y, wr.y) * within_x;
+				wall = mix(wall, wall * 1.28 + 0.03, sill * (1.0 - fade));
+				float lintel = step(wr.w, f.y) * step(f.y, wr.w + 0.05) * within_x;
+				wall = mix(wall, wall * 0.72, lintel * (1.0 - fade));
+				float ring = (1.0 - win) * step(-0.035, inx) * step(-0.035, iny);
+				wall = mix(wall, vec3(0.78, 0.8, 0.82) * (0.8 + 0.2 * (1.0 - fade)), ring * 0.8 * (1.0 - fade));
+			} else if (st < 0.5) {
+				float mx = min(f.x, 1.0 - f.x) * cw;
+				float mull = 1.0 - smoothstep(0.02, 0.05, mx);
+				float tr = min(f.y, 1.0 - f.y) * fhe;
+				mull = max(mull, 1.0 - smoothstep(0.02, 0.05, tr));
+				gl = mix(gl, vec3(0.5, 0.53, 0.56), mull * 0.75 * (1.0 - fade));
+			}
 			vec3 detail = mix(wall, gl, win);
+			// Parapet: a lighter band at the top of the wall with a shadow line under it.
+			float par = step(H - 0.45, v);
+			float par_line = step(H - 0.56, v) * (1.0 - par);
+			detail = mix(detail, base * 1.12, par * (1.0 - fade) * 0.8);
+			detail = mix(detail, detail * 0.65, par_line * (1.0 - fade));
 			vec3 avg = mix(base, glassc * 0.9, wfrac);
 			col = mix(detail, avg, fade);
 			// Weathering: rain streaks run down from each window sill, and the
@@ -210,6 +258,11 @@ void fragment() {
 		float n1 = hash21(floor(q * 1.7) + seed * 37.0);
 		float n2 = hash21(floor(q * 5.3) + seed * 11.0);
 		col = mix(vec3(0.43, 0.41, 0.38), base, 0.35) * (0.72 + 0.22 * n1 + 0.12 * n2);
+		// Aggregate in the break, and rusty reinforcing bars in some pieces.
+		col *= 0.9 + 0.2 * hash21(floor(q * 22.0) + seed * 3.0);
+		vec2 rb = abs(fract(q * 4.0) - 0.5) * 0.25;
+		float rebar = (1.0 - smoothstep(0.004, 0.012, min(rb.x, rb.y))) * step(0.62, fract(seed * 7.3));
+		col = mix(col, vec3(0.32, 0.15, 0.08), rebar * 0.8);
 		// Cracks.
 		vec2 g = abs(fract(q * 0.9 + vec2(n1, n2) * 0.2) - 0.5);
 		col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.05, min(g.x, g.y)));

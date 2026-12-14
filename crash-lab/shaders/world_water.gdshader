@@ -43,6 +43,11 @@ void fragment() {
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	col = mix(col, vec3(0.55, 0.7, 0.85), fres * 0.7);
 	float sand = smoothstep(0.93 + 0.03 * n, 0.95 + 0.03 * n, d);
+	// Lapping foam along the shore and a few wind lanes of lighter water.
+	float lap = 0.5 + 0.5 * sin(TIME * 0.9 + n * 12.0 + d * 40.0);
+	float foam = smoothstep(0.84 + 0.02 * n, 0.93, d) * (1.0 - sand) * (0.35 + 0.65 * lap) * smoothstep(0.35, 0.75, vnoise(wp * 0.7 + vec2(TIME * 0.2, 0.0)));
+	col = mix(col, vec3(0.78, 0.84, 0.86), foam * 0.7);
+	col = mix(col, col * 1.18 + 0.01, smoothstep(0.55, 0.85, vnoise(wp * vec2(0.05, 0.4) + vec2(0.0, TIME * 0.05))) * 0.3 * (1.0 - sand));
 	col = mix(col, vec3(0.7, 0.63, 0.46) * (0.9 + 0.2 * n2), sand);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.06, 0.95, sand);

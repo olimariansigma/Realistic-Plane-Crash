@@ -108,7 +108,7 @@ project.godot  export_presets.cfg
 assets/atlas.png    the one texture (generated; ASTC on Android)
 data/aircraft/      AircraftDef .tres, one per plane (generated, hand-editable)
 data/airfoils/      AirfoilDef .tres: section CL/CD curves
-docs/               INJURY_MODEL.md
+docs/               INJURY_MODEL.md, VISUAL_RESEARCH.md
 scenes/             boot, hangar, flight, ui/*.tscn
 scripts/
   core/             GameState and SettingsStore autoloads, ControlState, FlightTelemetry, Weather,
@@ -769,6 +769,32 @@ built is marked *(planned)*.
   the survival model still counts them. Building facades are weathered in
   `world_building.gdshader`: rain streaks below every window sill and grime
   on the lowest 1.5 m.
+- **Surface detail** (`shaders/detail.gdshaderinc`, `docs/VISUAL_RESEARCH.md`).
+  No photo textures: ground, pavement, rock and skin detail is procedural and
+  every layer has a wavelength and fades out once a pixel covers a quarter of
+  it (`dt_lod`), so a runway shows aggregate and cracks from a metre or two,
+  patches and lanes from tens of metres, only blotches from the air
+  (`dt_asphalt` and `dt_concrete` return early above 2.5 m per pixel, cracks
+  only below 0.7). Noise scales must be multiples of 1/1024 per metre
+  (positions wrap at 1024 m before scaling, for precision far from the
+  origin). Albedos follow measured ranges (aged asphalt 0.10-0.18, aged
+  concrete 0.2-0.4, grass 0.15-0.25). Cracks are individual Voronoi borders
+  (`dt_vor().z`, a hash of the border), not whole cells: choosing cells drew
+  closed polygons like dried mud. Used by `ground` (seven field kinds with
+  drilled rows, tramlines every 24 m, ridged ploughing, headlands, farm
+  tracks, hedgerow canopy; near-field bump lighting from a height function,
+  `dt_bump_normal`, within 260 m), `runway` (4.6 m paving lanes, rubber
+  smears in the wheel paths of both touchdown zones that also blacken the
+  paint, dirt at the edge, chipped paint), `world_paved`, `world_city`
+  (wheel paths, kerb gutters, manholes, 1.5 m paving slabs), `world_hill`
+  (rock bands, gullies, scree, ragged snow), `world_water` (shore foam).
+  The facade adds window sills, lintels, frames, mullions, a parapet band,
+  sky reflection at grazing angles and roof clutter; rubble has aggregate and
+  rusty rebar; vehicles wheels and lamps. The airframe shader's
+  `skin_weather` darkens the seams, draws rivet rows (only where a pixel is
+  under 12 mm), rain streaks below the window line, streaks along the airflow
+  on the lower fuselage and along the chord on wings. Not measured on a
+  phone. `shot.gd closeup` looks at the fuselage side from a few metres.
 - **Desktop** (`OS.has_feature("pc")`). Forward+ instead of Mobile (the
   `.mobile` override keeps phones on Mobile), SSAO at high quality, MSAA 2x /
   4x at medium / high on all platforms, render heights 720 / 1080 / 1440 with

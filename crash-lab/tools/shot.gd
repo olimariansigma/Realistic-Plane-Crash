@@ -92,6 +92,18 @@ func _process(delta: float) -> bool:
 					cam.current = true
 					_dig_cam = cam
 				break
+		if mode == "closeup":
+			# A fixed camera a few metres from the fuselage side near the wing
+			# root (`CRASHLAB_CAM_SCALE` scales the distance): skin weathering,
+			# seams, rivets and windows.
+			var rp := _scene.aircraft.root_part.global_position
+			var cscale := float(OS.get_environment("CRASHLAB_CAM_SCALE")) if OS.has_environment("CRASHLAB_CAM_SCALE") else 1.0
+			var ccam := Camera3D.new()
+			_scene.add_child(ccam)
+			ccam.global_position = rp + Vector3(4.2, 1.6, 2.0) * cscale
+			ccam.look_at(rp + Vector3(2.0, 1.3, -1.6))
+			ccam.current = true
+			_dig_cam = ccam
 		if mode == "interior":
 			# No crash: holes cut by hand in the first mid-rise building, and
 			# a fixed camera in front of its west face looking in, to check the
