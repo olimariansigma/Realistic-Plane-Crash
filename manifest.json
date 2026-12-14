@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 59,
-	"tag": "v0.1.2-b59",
+	"build": 60,
+	"tag": "v0.1.2-b60",
 	"engine": "4.4.1",
 	"launcher_min": 1,
 	"launcher_latest": 2,
-	"notes": "Buildings stop the aircraft instead of melting",
+	"notes": "Much more surface detail: realistic ground, runway, roads, rock, aircraft weathering, facades",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b59.pck",
-			"size": 4177696,
-			"sha256": "28c4dc023cf4dfe9e5f98d8acd612d33b308234cadbf4a01ca5ff8c9aa93ccaf"
+			"file": "crash-lab-android-b60.pck",
+			"size": 4197248,
+			"sha256": "6539ccde446792a3d091199eb032c4bb1e6a11a940e77e86ed51eedf255addf3"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b59.pck",
-			"size": 4177696,
-			"sha256": "bbad2e99f0222f9a566ec1598a5a32610ed8e34a69262b5135e0b3d72e663500"
+			"file": "crash-lab-windows-b60.pck",
+			"size": 4197248,
+			"sha256": "ba15ce3656c0ee63d8ed862745baecab5a4fddf010776b61b5be8808d52e8568"
 		}
 	},
 	"launcher_files": {
