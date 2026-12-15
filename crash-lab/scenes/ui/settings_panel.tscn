@@ -276,6 +276,57 @@ custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="RowScreenShake" type="HBoxContainer" parent="Panel/Outer/Scroll/Rows"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+
+[node name="LabelScreenShake" type="Label" parent="Panel/Outer/Scroll/Rows/RowScreenShake"]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Camera shake"
+vertical_alignment = 1
+
+[node name="ScreenShake" type="CheckButton" parent="Panel/Outer/Scroll/Rows/RowScreenShake"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RowHaptics" type="HBoxContainer" parent="Panel/Outer/Scroll/Rows"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+
+[node name="LabelHaptics" type="Label" parent="Panel/Outer/Scroll/Rows/RowHaptics"]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Vibration"
+vertical_alignment = 1
+
+[node name="Haptics" type="CheckButton" parent="Panel/Outer/Scroll/Rows/RowHaptics"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RowAutoReplay" type="HBoxContainer" parent="Panel/Outer/Scroll/Rows"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+
+[node name="LabelAutoReplay" type="Label" parent="Panel/Outer/Scroll/Rows/RowAutoReplay"]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Impact replay"
+vertical_alignment = 1
+
+[node name="AutoReplay" type="CheckButton" parent="Panel/Outer/Scroll/Rows/RowAutoReplay"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+size_flags_horizontal = 3
+
 [node name="ButtonRow" type="HBoxContainer" parent="Panel/Outer"]
 layout_mode = 2
 theme_override_constants/separation = 12

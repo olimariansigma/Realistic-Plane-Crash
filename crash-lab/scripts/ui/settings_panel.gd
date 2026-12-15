@@ -21,6 +21,9 @@ var _settings: SettingsStore = SettingsStore.instance()
 @onready var _quality: OptionButton = %Quality
 @onready var _fps: CheckButton = %ShowFps
 @onready var _sound: CheckButton = %SoundOn
+@onready var _shake: CheckButton = %ScreenShake
+@onready var _haptics: CheckButton = %Haptics
+@onready var _auto_replay: CheckButton = %AutoReplay
 
 
 func _ready() -> void:
@@ -35,6 +38,9 @@ func _ready() -> void:
 	_metric.toggled.connect(_on_bool.bind(&"units_metric"))
 	_fps.toggled.connect(_on_bool.bind(&"show_fps"))
 	_sound.toggled.connect(_on_bool.bind(&"sound_on"))
+	_shake.toggled.connect(_on_bool.bind(&"screen_shake"))
+	_haptics.toggled.connect(_on_bool.bind(&"haptics"))
+	_auto_replay.toggled.connect(_on_bool.bind(&"auto_replay"))
 	_quality.item_selected.connect(_on_quality)
 	UiStyle.style_button(%ResetButton)
 	UiStyle.style_button(%DoneButton)
@@ -71,6 +77,9 @@ func _refresh() -> void:
 	_metric.set_pressed_no_signal(_settings.units_metric)
 	_fps.set_pressed_no_signal(_settings.show_fps)
 	_sound.set_pressed_no_signal(_settings.sound_on)
+	_shake.set_pressed_no_signal(_settings.screen_shake)
+	_haptics.set_pressed_no_signal(_settings.haptics)
+	_auto_replay.set_pressed_no_signal(_settings.auto_replay)
 	_quality.select(clampi(_settings.graphics_quality, 0, _quality.item_count - 1))
 
 

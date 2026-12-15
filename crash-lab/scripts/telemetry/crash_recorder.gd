@@ -47,6 +47,9 @@ var frames: int = 0
 ## How much flight is kept (set before `setup`; tests shorten it).
 var window_seconds: float = WINDOW_SECONDS
 
+## Physics frame of the first major impact of the crash in progress (-1: none).
+var _first_impact_frame: int = -1
+
 var _aircraft: Aircraft
 var _director: CrashDirector
 var _bodies: Array[RigidBody3D] = []
@@ -120,6 +123,8 @@ func setup(aircraft: Aircraft, director: CrashDirector) -> void:
 		pool.connect(&"left_behind", _on_left_behind)
 	aircraft.crashed.connect(_on_crashed)
 	aircraft.major_impact.connect(_on_crashed)
+	# An incident the aircraft flew away from is not the crash.
+	director.crash_cancelled.connect(func() -> void: _first_impact_frame = -1)
 	aircraft.cabin.record = record_action
 	add_reset(aircraft.cabin.reset_visuals)
 	director.scars.record = record_action
@@ -230,6 +235,15 @@ static func _restyle(d: Array) -> void:
 
 func _on_crashed() -> void:
 	_crash_frame = frames
+	if _first_impact_frame < 0:
+		_first_impact_frame = frames
+
+
+## Seconds into the replay at which the crash began (0 when none).
+func impact_time() -> float:
+	if _first_impact_frame < 0:
+		return 0.0
+	return maxf(float(_first_impact_frame - maxi(frames - _window_frames, 0)) / _tick_rate, 0.0)
 
 
 func _physics_process(_dt: float) -> void:

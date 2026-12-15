@@ -92,6 +92,13 @@ func _run() -> void:
 		return
 	_touch(1, centre, false)
 	await _wait(0.5)
+	# The wreck at rest offers RETRY / REPLAY / REPORT with its tally, and does not
+	# start the impact replay by itself while a test is driving.
+	if not flight.post_bar.visible or flight.report_screen.visible or flight._highlight:
+		_fail("the wreck at rest did not show the RETRY bar (bar %s, report %s, replay %s)"
+				% [flight.post_bar.visible, flight.report_screen.visible, flight._highlight])
+		return
+	_shot("4b_rest")
 	# The report only opens on the REPORT button.
 	if flight.report_screen.visible:
 		_fail("the report opened by itself; it should wait for the REPORT button")
@@ -156,9 +163,10 @@ func _run() -> void:
 		_fail("dragging on the screen did not move the replay camera")
 		return
 	await _tap(flight.report_screen.find_child("PlayButton", true, false) as Control)
-	await _wait(0.8)
-	if flight.recorder.paused or flight.recorder.progress() < 0.452:
-		_fail("START did not resume the replay (at %.3f)" % flight.recorder.progress())
+	# Rendered under lavapipe a frame takes a second or more and the replay runs at
+	# 0.25x, so wait for it to move rather than for a fixed time.
+	if not await _until(func() -> bool: return not flight.recorder.paused and flight.recorder.progress() > 0.452,
+			20.0, "START did not resume the replay (at %.3f)" % flight.recorder.progress()):
 		return
 	await _tap(flight.report_screen.find_child("ReportButton", true, false) as Control)
 	await _wait(0.4)
@@ -167,7 +175,13 @@ func _run() -> void:
 		_fail("closing the replay did not put the wreck back")
 		return
 
-	await _tap(flight.report_screen.find_child("RestartButton", true, false) as Control)
+	# CLOSE goes back to the wreck, whose bar offers RETRY.
+	await _tap(flight.report_screen.find_child("CloseButton", true, false) as Control)
+	await _wait(0.4)
+	if not flight.post_bar.visible:
+		_fail("closing the report after the replay did not bring the RETRY bar back")
+		return
+	await _tap(flight.post_bar.find_child("RetryButton", true, false) as Control)
 	var first_id := flight.get_instance_id()
 	var second := await _scene_of(&"FlightScene", first_id) as FlightScene
 	if second == null:

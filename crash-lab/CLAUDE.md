@@ -83,6 +83,11 @@ Release export needs `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` set.
    top pancakes or topples), falling floors break up on landing, and debris
    resting on a building falls when what held it up goes.
 
+13. **Feel** - done (headless only): camera shake and FOV kick on impacts,
+   phone vibration, a destruction score with a grade and personal bests,
+   an automatic slow-motion impact replay, one-tap RETRY, touchdown ratings.
+   See Feel below. `tests/smoke_feel.gd` covers it.
+
 Each milestone ends with `tools/gate.sh` green, a commit, and a 5-line status.
 
 **The user wants a new build after every finished task:** commit, push, and
@@ -94,6 +99,9 @@ reads this repo's `releases` branch). A change to `project.godot`
 (engine settings, autoloads excepted) or the engine needs a new launcher:
 bump `LAUNCHER_VERSION` in `launcher/launcher.gd` and `LAUNCHER_MIN` in
 `tools/launcher_project.py`, so old launchers say "get the new launcher".
+(Launcher 3 only added the VIBRATE permission: `LAUNCHER_VERSION` went to 3
+and `LAUNCHER_MIN` stayed 1, so launcher 2 still plays and just offers the
+new one; vibration needs 3.)
 **Never publish a key in a build:** `keystore/` is excluded from every
 export, and `publish_release.sh` refuses files that contain anything
 key-like. Note: this repo is public, so `keystore/debug.keystore` (the
@@ -795,6 +803,48 @@ built is marked *(planned)*.
   under 12 mm), rain streaks below the window line, streaks along the airflow
   on the lower fuselage and along the chord on wings. Not measured on a
   phone. `shot.gd closeup` looks at the fuselage side from a few metres.
+- **Feel** (`CameraRig`, `Haptics`, `CrashTally`, `RecordsStore`, `PostCrashBar`,
+  `FlightScene`). Everything runs in `_process` or the UI; no physics bodies.
+  - Shake: `CameraRig.add_trauma(amount, world_pos)` (0..1, distance falloff
+    `1/(1+(d/120)^2)`, decays 1.5/s); the view turns and moves by trauma^2
+    (layered sines, 0.026 rad, 1.2 cm) and the FOV kicks up to 7 deg. It is
+    applied last on `camera.global_transform` and never stored in the rig's own
+    position, so it cannot drift. Fed by `FlightScene._connect_feel`: part
+    impacts (0.3 x `Haptics.level_for(energy)`, a log scale 10 kJ to 10 MJ),
+    fireballs, tyre bursts, building breaches (0.5) and collapses (0.8), tank
+    ruptures (0.6), felled trees (0.04). Off during the replay and with the
+    Settings "Camera shake" switch.
+  - Vibration: `Haptics.pulse(ms, enabled)` calls `Input.vibrate_handheld`
+    on mobile only, at most one pulse per 120 ms. **It needs the VIBRATE
+    permission in the launcher's export preset** (`launcher/export_presets.cfg`
+    `permissions/vibrate`), so it works only from launcher 3 on; on launcher 2
+    the call silently does nothing. Settings "Vibration".
+  - Score (`CrashTally`, built from the report and `WorldDamage` at rest):
+    buildings hit 500 and brought down 5000, trees 25, tanks 1500, vehicles
+    150, fires 300, broken joints 100, torn-out seats 20, rubble 1 per 4
+    pieces. Grade D / C / B / A / S at 0 / 1500 / 5000 / 12000 / 25000. Best
+    scores are kept per aircraft and start mode in `user://records.cfg`
+    (`RecordsStore`, not part of the Settings keys, so resetting settings keeps
+    them). The weights are a first guess, not tuned by play.
+  - At rest `PostCrashBar` shows the tally with BEST or NEW RECORD and three
+    buttons, RETRY (Enter on a keyboard; `_on_restart`, same aircraft and start
+    mode), REPLAY and REPORT. It is a touch blocker like `FailurePanel`.
+  - The impact replay (`FlightScene._start_highlight`): 1.2 s after rest (not
+    under `CRASHLAB_AUTOPLAY`, not with Settings "Impact replay" off) the
+    recorder is sought to 1.6 s before the first impact
+    (`CrashRecorder.impact_time`), runs in real time, slows to 0.2x at the hit
+    and back to real time by 3.7 s after it (`highlight_speed`), while the camera
+    orbits (`CameraRig.auto_orbit`), and ends 7 s after the hit or when the
+    replay bar is closed; the REPLAY button runs the same thing. **There is no
+    slow motion while flying**: the player once called that a bug,
+    `Engine.time_scale` is global and survives scene changes, and the sim counts
+    ticks. A speed button ends the ramp.
+  - Touchdown rating (`_watch_touchdown`): after more than 4 s in the air the
+    first tick on the ground shows GREASER (< 0.6 m/s sink), SMOOTH (1.2),
+    FIRM (2.0), HARD (3.0) or VERY HARD, in m/s or fpm, with a short pulse.
+  - Not checked on a phone: how strong the shake and the pulses feel, and
+    whether the bar sits well on every screen. Only headless tests and
+    software-rendered stills.
 - **Desktop** (`OS.has_feature("pc")`). Forward+ instead of Mobile (the
   `.mobile` override keeps phones on Mobile), SSAO at high quality, MSAA 2x /
   4x at medium / high on all platforms, render heights 720 / 1080 / 1440 with

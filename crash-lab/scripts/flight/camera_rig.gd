@@ -21,6 +21,24 @@ var eye_local := Vector3(0.0, 1.0, -10.0)
 ## Velocity source for the flyby camera placement.
 var target_velocity := Vector3.ZERO
 
+## Camera shake: impacts add trauma (`add_trauma`), which decays; the shake
+## grows with its square. Off during replays (set by the scene).
+var shake_enabled: bool = true
+## Slow turn of the orbit view, rad/s (the impact replay).
+var auto_orbit: float = 0.0
+
+const TRAUMA_DECAY := 1.5
+## Rotation at full trauma (about 1.5 degrees), translation as a share of the
+## aircraft's size, and the field-of-view kick in degrees.
+const SHAKE_ROT := 0.026
+const SHAKE_MOVE := 0.012
+const SHAKE_FOV := 7.0
+## Distance (m) at which an impact's shake is down to half.
+const SHAKE_REACH := 120.0
+
+var _trauma: float = 0.0
+var _kick: float = 0.0
+var _fov: float = BASE_FOV
 var _yaw: float = 0.0
 var _pitch: float = 0.18
 var _zoom: float = 1.0
@@ -76,6 +94,24 @@ func drag(relative: Vector2) -> void:
 	_pitch = clampf(_pitch + relative.y * 0.005, -1.3, 1.45)
 
 
+## A hit shakes the view: `amount` 0..1 (1 is the worst crash), falling off
+## with the camera's distance to `world_pos` (leave it at INF for a hit on the
+## aircraft the camera follows).
+func add_trauma(amount: float, world_pos: Vector3 = Vector3.INF) -> void:
+	if not shake_enabled or camera == null:
+		return
+	var a := amount
+	if world_pos != Vector3.INF:
+		var d := camera.global_position.distance_to(world_pos)
+		a /= 1.0 + pow(d / SHAKE_REACH, 2.0)
+	_trauma = minf(_trauma + a, 1.0)
+	_kick = maxf(_kick, minf(a, 1.0) * SHAKE_FOV)
+
+
+func trauma() -> float:
+	return _trauma
+
+
 func zoom(factor: float) -> void:
 	_zoom = clampf(_zoom / maxf(factor, 0.01), 0.35, 4.0)
 
@@ -105,6 +141,7 @@ func _process(delta: float) -> void:
 			# Drag offsets relax back so the view re-centres behind the aircraft.
 			_yaw = lerpf(_yaw, 0.0, 1.0 - exp(-delta * 0.8))
 		Mode.ORBIT:
+			_yaw += auto_orbit * delta
 			var dist := size * 1.5 * _zoom
 			var dir := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch))
 			var want := origin + dir * dist
@@ -126,8 +163,34 @@ func _process(delta: float) -> void:
 				_flyby_valid = true
 			camera.global_position = _flyby_pos
 			camera.look_at(origin, Vector3.UP)
-			camera.fov = clampf(rad_to_deg(2.0 * atan(size * 1.4 / maxf(_flyby_pos.distance_to(origin), 1.0))), 12.0, 65.0)
+			_fov = clampf(rad_to_deg(2.0 * atan(size * 1.4 / maxf(_flyby_pos.distance_to(origin), 1.0))), 12.0, 65.0)
+			_apply_shake(delta)
 			return
 	# A wider view at speed: the ground streams past faster at the edges.
 	var want_fov := BASE_FOV + SPEED_FOV * clampf(target_velocity.length() / SPEED_FOV_AT, 0.0, 1.0)
-	camera.fov = lerpf(camera.fov, want_fov, 1.0 - exp(-delta * 2.0))
+	_fov = lerpf(_fov, want_fov, 1.0 - exp(-delta * 2.0))
+	_apply_shake(delta)
+
+
+## Last step of every frame, on the finished camera transform (never on the
+## stored position, which the chase lerp would integrate): rotation and a
+## little translation from layered sines, the field of view kicked wider.
+func _apply_shake(delta: float) -> void:
+	_trauma = maxf(_trauma - delta * TRAUMA_DECAY, 0.0)
+	_kick = maxf(_kick - delta * 14.0, 0.0)
+	camera.fov = _fov + _kick
+	if _trauma <= 0.001 or not shake_enabled:
+		return
+	var t := Time.get_ticks_msec() * 0.001
+	var amp := _trauma * _trauma
+	var rot := Vector3(_wobble(1.0, t), _wobble(2.0, t), _wobble(3.0, t) * 0.6) * (amp * SHAKE_ROT)
+	var move := Vector3(_wobble(4.0, t), _wobble(5.0, t), _wobble(6.0, t)) * (amp * SHAKE_MOVE * size)
+	var xf := camera.global_transform
+	xf.basis = xf.basis * Basis.from_euler(rot)
+	xf.origin += xf.basis * move
+	camera.global_transform = xf
+
+
+static func _wobble(seed_value: float, t: float) -> float:
+	return sin(t * 31.7 + seed_value * 12.9) * 0.55 + sin(t * 57.3 + seed_value * 78.2) * 0.3 \
+			+ sin(t * 97.1 + seed_value * 5.1) * 0.15

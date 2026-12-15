@@ -26,7 +26,7 @@ extends Control
 ## "LAUNCHER: <state>" line per state change for that test to read.
 
 ## Bump for every launcher release; Android versionCode is this + 1.
-const LAUNCHER_VERSION := 2
+const LAUNCHER_VERSION := 3
 ## Where updates are published (tools/publish_release.sh): manifest.json and
 ## the packs it names at the top, launcher installers under launcher/.
 ## Launcher 1 looked at a crash-lab-releases repo that was never created.

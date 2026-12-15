@@ -284,6 +284,8 @@ var record: Callable
 var rubble: RubblePool
 ## Counts for the crash report.
 var buildings_collapsed: int = 0
+## Buildings (and airport structures) an aircraft has gone into, each once.
+var buildings_hit: int = 0
 var trees_felled: int = 0
 var tanks_ruptured: int = 0
 
@@ -682,6 +684,8 @@ func _on_roof(id: int, part: AircraftPart, bounds: AABB) -> void:
 
 
 func _breach(id: int, part: AircraftPart, v: Vector3) -> void:
+	if _b_state[id] == 0:
+		buildings_hit += 1
 	if _b_state[id] == 3:
 		_free_cells(id)
 	_b_state[id] = 1
@@ -2076,6 +2080,12 @@ func _stand_up(id: int) -> void:
 		if rubble != null:
 			rubble.wake_in(wake)
 		support_lost.emit(wake)
+
+
+## True while a collapse is still being put together or its rubble is still
+## falling: the impact replay waits for this to end, since it freezes the world.
+func busy() -> bool:
+	return _job_next < _jobs.size() or (rubble != null and rubble.flying_count > 0)
 
 
 ## Runs the next few queued pieces of a collapse.

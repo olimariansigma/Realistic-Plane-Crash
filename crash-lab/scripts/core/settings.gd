@@ -14,7 +14,7 @@ const KEYS: Array[StringName] = [
 	&"stick_sensitivity", &"stick_deadzone", &"stick_smoothing", &"invert_pitch",
 	&"gyro_enabled", &"gyro_sensitivity", &"auto_trim", &"units_metric",
 	&"graphics_quality", &"show_fps", &"sound_on", &"wind_strength", &"wind_direction",
-	&"start_altitude",
+	&"start_altitude", &"screen_shake", &"haptics", &"auto_replay",
 ]
 const _DEBRIS: Array[int] = [24, 48, 80]
 const _FREDS: Array[int] = [4, 8, 12]
@@ -40,6 +40,11 @@ var wind_strength: int = 0
 var wind_direction: int = 0
 ## Height above the ground (m) for the Custom altitude start.
 var start_altitude: int = 1000
+## The camera shakes with impacts; the phone vibrates with them (needs a
+## launcher with the vibrate permission); the wreck's impact replays itself.
+var screen_shake: bool = true
+var haptics: bool = true
+var auto_replay: bool = true
 const ALTITUDE_MIN := 10
 const ALTITUDE_MAX := 12000
 
@@ -91,6 +96,9 @@ func reset_defaults() -> void:
 	wind_strength = 0
 	wind_direction = 0
 	start_altitude = 1000
+	screen_shake = true
+	haptics = true
+	auto_replay = true
 	changed.emit()
 
 
