@@ -1,12 +1,12 @@
 {
 	"format": 1,
 	"version": "0.1.2",
-	"build": 60,
-	"tag": "v0.1.2-b60",
+	"build": 61,
+	"tag": "v0.1.2-b61",
 	"engine": "4.4.1",
 	"launcher_min": 1,
-	"launcher_latest": 2,
-	"notes": "Much more surface detail: realistic ground, runway, roads, rock, aircraft weathering, facades",
+	"launcher_latest": 3,
+	"notes": "Feel: camera shake and vibration on impacts, destruction score with grade and personal bests, RETRY / REPLAY / REPORT strip, automatic slow-motion impact replay, touchdown ratings. New launcher (3) adds the vibration permission.",
 	"main_scene": "res://scenes/boot/boot.tscn",
 	"autoloads": [
 		[
@@ -20,14 +20,14 @@
 	],
 	"packs": {
 		"android": {
-			"file": "crash-lab-android-b60.pck",
-			"size": 4197248,
-			"sha256": "6539ccde446792a3d091199eb032c4bb1e6a11a940e77e86ed51eedf255addf3"
+			"file": "crash-lab-android-b61.pck",
+			"size": 4215488,
+			"sha256": "aceefaae84b451b66a69f74864942f47a582b25748700ee34513b0555c195bbb"
 		},
 		"windows": {
-			"file": "crash-lab-windows-b60.pck",
-			"size": 4197248,
-			"sha256": "ba15ce3656c0ee63d8ed862745baecab5a4fddf010776b61b5be8808d52e8568"
+			"file": "crash-lab-windows-b61.pck",
+			"size": 4215488,
+			"sha256": "a8d3fdad184522f850235100fdf911ad21094f39b312554abfe813871e6ace62"
 		}
 	},
 	"launcher_files": {
